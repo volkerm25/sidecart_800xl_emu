@@ -13,6 +13,7 @@
 
 // inclusw in the C file to avoid multiple definitions
 #include "a8host.h"
+#include "a8input.h"
 #include "a8machine.h"
 #include "a8roms.h"
 #include "aconfig.h"
@@ -214,13 +215,16 @@ static void atariLine(char *line, size_t size) {
 }
 static char atariLineShown[TERM_SCREEN_SIZE_X] = {0};
 
+// Whether the Atari runs: false without usable ROMs (a8roms_status says why).
+static bool atariRunning = false;
+
 static void menu(void) {
   menuScreenActive = true;
   showTitle();
   term_printString("\n");
   term_printString("[S]ettings     | [F]irmware launch\n");
   term_printString("[E]xit desktop | [X] Back to Booster\n");
-  term_printString("[A]tari status\n\n");
+  term_printString("[A]tari status (F10 leaves picture)\n\n");
   atariLine(atariLineShown, sizeof(atariLineShown));
   term_printString(atariLineShown);
   term_printString("\n");
@@ -279,8 +283,9 @@ void cmdAtari(const char *arg) {
            (unsigned long)(busyPerFrame * 100 / A8HOST_FRAME_US),
            (unsigned long)(st.worstFrameUs * 100 / A8HOST_FRAME_US));
   term_printString(line);
-  snprintf(line, sizeof(line), "busy %lu us/frame (worst %lu)\n",
-           (unsigned long)busyPerFrame, (unsigned long)st.worstFrameUs);
+  snprintf(line, sizeof(line), "busy %lu us/f (worst %lu), video %lu\n",
+           (unsigned long)busyPerFrame, (unsigned long)st.worstFrameUs,
+           (unsigned long)(st.videoWindowUs / A8HOST_WINDOW_FRAMES));
   term_printString(line);
   // The upper part of the Atari's text screen (SAVMSC).
   for (int row = 0; row < 12; row++) {
@@ -321,6 +326,12 @@ void cmdFirmware(const char *arg) {
     // The user firmware relies on what the ST publishes at boot (the machine
     // type, for a Mega STE's cache), and this RP has not heard it yet.
     term_printString("\nReset the Atari ST first.\n");
+    return;
+  }
+  if (!atariRunning) {
+    term_printString("\nNo Atari OS ROM. Copy atarixl.rom\n"
+                     "(and ataribas.rom) to " A8ROMS_FOLDER "\n"
+                     "and press SELECT to restart.\n");
     return;
   }
   menuScreenActive = false;
@@ -539,6 +550,10 @@ void emul_start() {
   }
 #endif
 
+  // A new boot number, before the ST can read the window: a viewer left
+  // running on the ST sees it change and resets the ST into the menu.
+  a8input_publishBootId();
+
   // Initialize the cartridge ROM4 read engine. ROM4 reads are served entirely
   // by chained DMAs feeding the PIO TX FIFO — no CPU/IRQ involvement.
   // Without this engine the cartridge image is unreadable from the m68k,
@@ -558,6 +573,7 @@ void emul_start() {
   }
   chandler_init();
   chandler_addCB(term_command_cb);
+  a8input_init();
 
   // After this point, the remote computer can execute the code
 
@@ -681,7 +697,7 @@ void emul_start() {
   // Start the Atari core on core 1, if the SD card or the flash has its
   // ROMs. Before the menu, which shows what the ROM loader found (and
   // a8roms_status why it did not start).
-  (void)a8host_start();
+  atariRunning = a8host_start();
 
   // 7. Now complete the terminal emulator initialization
   // The terminal emulator is used to interact with the user to configure the

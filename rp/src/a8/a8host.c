@@ -1,9 +1,10 @@
 /**
  * File: a8host.c
  * Description: Runs the Atari core on core 1 and implements the MCUME
- * platform calls the core makes (see a8host.h). Phase 0: no picture, sound
- * or input reaches the ST yet; the host only paces the core to the PAL
- * frame rate and measures how long frames take.
+ * platform calls the core makes (see a8host.h). The picture goes to the ST
+ * through a8video; input comes from it through a8input (a8machine_input).
+ * The host paces the core to the PAL frame rate and measures how long
+ * frames take.
  * License: GPL v3
  */
 
@@ -14,8 +15,12 @@
 #include "a8core.h"
 #include "a8machine.h"
 #include "a8roms.h"
+#include "a8video.h"
+#include "a8window.h"
 #include "antic.h"
 #include "cpu.h"
+#include "gtia.h"
+#include "hardware/irq.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pokey.h"
@@ -28,6 +33,8 @@ static volatile uint32_t frameCount = 0;
 static volatile uint32_t lastWindowUs = 0;
 static volatile uint32_t busyWindowUs = 0;
 static volatile uint32_t worstFrameUs = 0;
+static volatile uint32_t videoWindowUs = 0;
+static uint32_t videoUs = 0;  // hand-over time in the current window
 static uint32_t windowStartUs = 0;
 static uint32_t busyUs = 0;  // emulating time in the current window
 static uint32_t frameStartUs = 0;
@@ -39,20 +46,25 @@ static uint32_t nextFrameUs = 0;  // when the next frame may start
 
 void emu_printf(const char *text) { (void)text; }
 
-// ANTIC hands over 240 lines of 320 pixels (palette indices). Phase 0: not
-// shown yet.
+// ANTIC hands over 240 lines of 320 pixels (Atari colours); the 200 from
+// A8VIDEO_FIRST_LINE on go to the ST.
 void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
                                             int height, int line) {
-  (void)VBuf;
   (void)width;
   (void)height;
-  (void)line;
+  int stLine = line - A8VIDEO_FIRST_LINE;
+  if (stLine >= 0 && stLine < A8WINDOW_LINES) {
+    uint32_t start = time_us_32();
+    a8video_line(stLine, VBuf);
+    videoUs += time_us_32() - start;
+  }
 }
 
 // Called by ANTIC at the end of every frame: measure, then wait until the
 // frame's 20,056 us are up. A core that falls more than a frame behind
 // starts afresh instead of racing to catch up.
 void __not_in_flash_func(emu_DrawVsync)(void) {
+  a8video_frameEnd(GTIA_COLBK);
   uint32_t now = time_us_32();
   uint32_t busy = now - frameStartUs;
   busyUs += busy;
@@ -67,6 +79,8 @@ void __not_in_flash_func(emu_DrawVsync)(void) {
     windowStartUs = now;
     busyWindowUs = busyUs;
     busyUs = 0;
+    videoWindowUs = videoUs;
+    videoUs = 0;
   }
 
   nextFrameUs += A8HOST_FRAME_US;
@@ -98,11 +112,14 @@ bool a8host_start(void) {
   // Core 1 is not running yet: the Atari's RAM is free to read the ROMs
   // through.
   if (!a8roms_load(a8machine_ram, sizeof(a8machine_ram), &roms)) return false;
+  a8video_init();
   multicore_launch_core1(core1Main);
+  a8video_startConverter();
   return true;
 }
 
 void a8host_stop(void) {
+  irq_set_enabled(SIO_IRQ_PROC0, false);  // the converter's FIFO interrupt
   multicore_reset_core1();
   hostRunning = false;
 }
@@ -119,6 +136,7 @@ void a8host_getStats(A8HostStats *stats) {
   stats->lastWindowUs = lastWindowUs;
   stats->busyWindowUs = busyWindowUs;
   stats->worstFrameUs = worstFrameUs;
+  stats->videoWindowUs = videoWindowUs;
   uint16_t pc = CPU_regPC;
   stats->pc = pc;
   stats->a = CPU_regA;

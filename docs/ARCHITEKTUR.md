@@ -61,6 +61,32 @@ Phase 0 abgeschlossen. Nächster Schritt: Phase 1 (Bild). Reserve für später, 
 Last mit Bild und Ton zu hoch wird: `CPU_GO`/ANTIC-Renderer ins RAM, `Atari_GetByte` inline
 (Patch an `memory.h`).
 
+### Phase 1 – Bild (2026-11-27)
+
+Umgesetzt:
+- `a8window.h`: Layout des Cartridge-Fensters, identisch mit dem C64 (Bild, Frame-Nummer,
+  Palette, Stempel, YM-Register, Quit-Zähler, Boot-ID) – der Viewer `userfw.s` kommt
+  daher fast unverändert aus dem C64-Projekt.
+- `a8video.c`: Zeilen 20–219 von ANTICs 240 gehen über 8 Slots und den Inter-Core-FIFO an
+  core 0 und werden dort (FIFO-Interrupt) zu ST-Bitplanes mit Zeilenstempeln.
+  **Farbreduktion:** jede Atari-Farbe hat eine nächste ST-Farbe (3 Bit/Kanal); pro Frame
+  wird gezählt, am Frame-Ende die Palette für den nächsten gewählt: ST-Farbe 0 (auch der
+  ST-Rand) = COLBK, die übrigen 15 = die häufigsten Farben. Farben, die im Satz bleiben,
+  behalten ihren Index (stabile Zeilen bleiben ungestempelt); fehlende Farben nehmen die
+  nächste vorhandene. Die mit einem Frame veröffentlichte Palette ist die, mit der seine
+  Zeilen umgerechnet wurden.
+- `a8input.c`: minimal – Joystick, F1/F2/F3 = START/SELECT/OPTION, F10 = zurück zum
+  Desktop. YM-Register im Fenster stumm.
+
+Gemessen (Gerät): BASIC-Bildschirm „READY“ korrekt, Farben gut; F10 führt zum Desktop.
+**49,8 fps, Last 51 %, schlechtester Frame 52 %** (Übergabe der Zeilen kostet core 1 ~2 %).
+RAM: noch 11,5 KB frei. **Achtung:** `.data` endet bei `0x20003D90`, nur 624 Byte unter
+der Klippe `0x20004000` – die `__not_in_flash_func`-Funktionen liegen in `.data`. Weitere
+RAM-Funktionen nur nach Blick in die Map.
+
+Offen: Konsolentasten noch nicht geprüft (im BASIC-Editor ohne Wirkung; Self-Test erst
+mit Tastatur über `BYE`). Farbreduktion bei vielen Farben/DLIs noch nicht gesehen.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,

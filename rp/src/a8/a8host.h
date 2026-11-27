@@ -30,6 +30,8 @@ typedef struct {
   uint32_t lastWindowUs;  // duration of the last complete window
   uint32_t busyWindowUs;  // time spent emulating in the last window
   uint32_t worstFrameUs;  // longest a single frame took to emulate so far
+  uint32_t videoWindowUs; // core 1's time handing lines to the converter
+                          // on core 0 in the last window
   // The 6502 as core 0 sees it now (read while core 1 runs, for diagnosis):
   // registers and the three bytes at the program counter.
   uint16_t pc;
