@@ -1,10 +1,11 @@
 {
   "uuid": "<APP_UUID>",
-  "name": "APP DEV Template",
-  "description": "Microfirmware Application Template for Atari ST",
-  "image": "https://placehold.co/256x256/png",
+  "name": "Atari 800XL Emulator",
+  "description": "Atari 800XL emulator: the RP2040 runs the Atari 8-bit computer, the Atari ST shows the picture, plays the sound on its YM2149 and supplies keyboard and joystick. OS and BASIC ROMs from the SD card.",
+  "image": "https://raw.githubusercontent.com/volkerm25/sidecart_800xl_emu/main/icon.png",
   "tags": [
-    "Sample"
+    "Emulator",
+    "Atari 8-bit"
   ],
   "devices": [
     "ST",
@@ -12,7 +13,7 @@
     "MegaST",
     "MegaSTE"
   ],
-  "binary": "https://atarist.sidecartridge.com/<APP_UUID>-<APP_VERSION>.uf2",
+  "binary": "https://github.com/volkerm25/sidecart_800xl_emu/releases/download/<APP_VERSION>/<APP_UUID>-<APP_VERSION>.uf2",
   "md5": "<BINARY_MD5_HASH>",
   "version": "<APP_VERSION>"
 }

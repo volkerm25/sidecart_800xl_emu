@@ -1,0 +1,353 @@
+/**
+ * File: a8machine.c
+ * Description: The Atari 8-bit machine around the MCUME pico800 core (see
+ * a8machine.h).
+ * License: GPL v3
+ *
+ * Memory map. Every CPU and ANTIC access goes through Atari_GetByte and
+ * Atari_PutByte (the core is built with PAGED_MEM). They look the page up
+ * in readMap / writeMap: a pointer to 256 bytes of RAM or ROM, or NULL for
+ * the I/O pages $D000-$D7FF, which go to the chips. Writes to ROM land in
+ * a sink page. The maps change only when PORTB does.
+ *
+ *   800 (OS-B):  $0000-$BFFF RAM, $C000-$CFFF unmapped ($FF),
+ *                $D800-$FFFF OS-B
+ *   800XL:       $0000-$FFFF RAM, overlaid by PORTB (PIA port B output;
+ *                pins set as inputs read 1 through the pull-ups):
+ *                bit 0 = 1  OS ROM at $C000-$CFFF and $D800-$FFFF
+ *                bit 1 = 0  BASIC at $A000-$BFFF
+ *                bit 7 = 0  self-test at $5000-$57FF (only with bit 0 = 1)
+ *
+ * The PIA is emulated here, not by the core's pia.c: that masks the
+ * register number with 0xff03 when writing, so PACTL and PBCTL were never
+ * written, and it has no XL memory control.
+ */
+
+#include "a8machine.h"
+
+#include <string.h>
+
+#include "a8core.h"
+#include "akey.h"
+#include "antic.h"
+#include "cpu.h"
+#include "gtia.h"
+#include "pokey.h"
+
+#if defined(A8_HOST_TEST)
+#define __not_in_flash_func(f) f  // tools/host: no RP2040
+#else
+#include "pico.h"
+#endif
+
+// ---------------------------------------------------------------------------
+// Globals the core expects from MCUME's atari800.c
+// ---------------------------------------------------------------------------
+
+int tv_mode = TV_PAL;
+UBYTE INPUT_key_consol = 0x07;  // bits 0-2 START, SELECT, OPTION, 1 = up
+// memory.h declares it; with PAGED_MEM the core never dereferences it.
+unsigned char *memory = 0;
+
+// POKEY sound synthesis (pokeysnd.c) is not built: the sound goes to the
+// ST's YM2149 as translated registers. pokey.c still refers to these.
+int POKEYSND_stereo_enabled = 0;
+static void noVolOnly(void) {}
+void (*POKEYSND_UpdateVolOnly)(void) = noVolOnly;
+void POKEYSND_UpdateSerio(int out, int data) {
+  (void)out;
+  (void)data;
+}
+// Every write to an audio register (AUDF, AUDC, AUDCTL, STIMER, SKCTL).
+// The YM2149 translation will hook in here.
+void POKEYSND_Update(UWORD addr, UBYTE val, UBYTE chip, UBYTE gain) {
+  (void)addr;
+  (void)val;
+  (void)chip;
+  (void)gain;
+}
+
+// Serial port bytes (SIO). Disk access goes through the SIOV trap instead;
+// nothing is connected to POKEY's serial port.
+void SIO_PutByte(int byte) { (void)byte; }
+int SIO_GetByte(void) { return 0; }
+
+// ---------------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------------
+
+uint8_t a8machine_ram[0x10000];
+A8MachineInput a8machine_input;
+
+static const uint8_t *readMap[256];
+static uint8_t *writeMap[256];
+static uint8_t romSink[256];
+static uint8_t unmapped[256];  // $FF, for pages nothing answers
+
+static A8MachineRoms roms;
+
+// PIA registers. CRA/CRB bit 2 selects the data register (1) or the data
+// direction register (0) at PORTA/PORTB.
+static uint8_t pactl, pbctl;
+static uint8_t ddra, ora, ddrb, orb;
+
+static void mapRam(int firstPage, int pages) {
+  for (int p = firstPage; p < firstPage + pages; p++) {
+    readMap[p] = &a8machine_ram[p << 8];
+    writeMap[p] = &a8machine_ram[p << 8];
+  }
+}
+
+static void mapRom(int firstPage, int pages, const uint8_t *rom) {
+  for (int p = 0; p < pages; p++) {
+    readMap[firstPage + p] = rom + (p << 8);
+    writeMap[firstPage + p] = romSink;
+  }
+}
+
+static void mapUnmapped(int firstPage, int pages) {
+  for (int p = firstPage; p < firstPage + pages; p++) {
+    readMap[p] = unmapped;
+    writeMap[p] = romSink;
+  }
+}
+
+// What the PIA drives on port B: the output register where the pin is an
+// output, 1 (pull-up) where it is an input.
+static uint8_t portbPins(void) { return (uint8_t)((orb & ddrb) | ~ddrb); }
+
+uint8_t a8machine_portb(void) { return portbPins(); }
+
+// The XL's PORTB memory control.
+static void updateXlMap(void) {
+  uint8_t portb = portbPins();
+  bool os = (portb & 0x01) != 0;
+  if (os) {
+    mapRom(0xC0, 0x10, roms.os16k);                // $C000-$CFFF
+    mapRom(0xD8, 0x28, roms.os16k + 0x1800);       // $D800-$FFFF
+  } else {
+    mapRam(0xC0, 0x10);
+    mapRam(0xD8, 0x28);
+  }
+  if (os && (portb & 0x80) == 0) {
+    mapRom(0x50, 0x08, roms.os16k + 0x1000);       // self-test $5000-$57FF
+  } else {
+    mapRam(0x50, 0x08);
+  }
+  if ((portb & 0x02) == 0 && roms.basic != NULL) {
+    mapRom(0xA0, 0x20, roms.basic);                // $A000-$BFFF
+  } else {
+    mapRam(0xA0, 0x20);
+  }
+}
+
+static void buildMap(void) {
+  memset(unmapped, 0xFF, sizeof(unmapped));
+  for (int p = 0xD0; p < 0xD8; p++) {
+    readMap[p] = NULL;  // I/O
+    writeMap[p] = NULL;
+  }
+  if (roms.machine == A8MACHINE_XL) {
+    mapRam(0x00, 0xC0);
+    updateXlMap();
+  } else {
+    mapRam(0x00, 0xC0);
+    mapUnmapped(0xC0, 0x10);
+    mapRom(0xD8, 0x28, roms.os16k + 0x1800);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PIA
+// ---------------------------------------------------------------------------
+
+int Atari_PORT(int num) {
+  if (num != 0) return 0xFF;  // 800: joysticks 3 and 4, not connected
+  uint8_t value = 0xFF;
+  for (int j = 0; j < 2; j++) {
+    uint8_t dirs = a8machine_input.joy[j] & 0x0F;
+    value &= (uint8_t)~(dirs << (j * 4));
+  }
+  return value;
+}
+
+static uint8_t piaRead(uint16_t addr) {
+  switch (addr & 0x03) {
+    case 0:  // PORTA: joysticks 1 and 2
+      if ((pactl & 0x04) == 0) return ddra;
+      return (uint8_t)((ora & ddra) | ((uint8_t)Atari_PORT(0) & ~ddra));
+    case 1:  // PORTB
+      if ((pbctl & 0x04) == 0) return ddrb;
+      if (roms.machine == A8MACHINE_XL) return portbPins();
+      return (uint8_t)((orb & ddrb) | ((uint8_t)Atari_PORT(1) & ~ddrb));
+    case 2:
+      return pactl;
+    default:
+      return pbctl;
+  }
+}
+
+static void piaWrite(uint16_t addr, uint8_t value) {
+  switch (addr & 0x03) {
+    case 0:
+      if (pactl & 0x04) {
+        ora = value;
+      } else {
+        ddra = value;
+      }
+      break;
+    case 1:
+      if (pbctl & 0x04) {
+        orb = value;
+      } else {
+        ddrb = value;
+      }
+      if (roms.machine == A8MACHINE_XL) updateXlMap();
+      break;
+    case 2:
+      pactl = value;
+      break;
+    default:
+      pbctl = value;
+      break;
+  }
+}
+
+static void piaReset(void) {
+  pactl = pbctl = 0;
+  ddra = ora = ddrb = orb = 0;
+}
+
+// ---------------------------------------------------------------------------
+// CPU and ANTIC bus
+// ---------------------------------------------------------------------------
+
+uint8 __not_in_flash_func(Atari_GetByte)(uint16 addr) {
+  const uint8_t *page = readMap[addr >> 8];
+  if (page != NULL) return page[addr & 0xFF];
+  switch (addr & 0xFF00) {
+    case 0xD000:
+      return GTIA_GetByte(addr, FALSE);
+    case 0xD200:
+      return POKEY_GetByte(addr, FALSE);
+    case 0xD300:
+      return piaRead(addr);
+    case 0xD400:
+      return ANTIC_GetByte(addr, FALSE);
+    default:
+      return 0xFF;  // $D100 PBI, $D500 cartridge control, $D600-$D7FF
+  }
+}
+
+void __not_in_flash_func(Atari_PutByte)(uint16 addr, uint8 byte) {
+  uint8_t *page = writeMap[addr >> 8];
+  if (page != NULL) {
+    page[addr & 0xFF] = byte;
+    return;
+  }
+  switch (addr & 0xFF00) {
+    case 0xD000:
+      GTIA_PutByte(addr, byte);
+      break;
+    case 0xD200:
+      POKEY_PutByte(addr, byte);
+      break;
+    case 0xD300:
+      piaWrite(addr, byte);
+      break;
+    case 0xD400:
+      ANTIC_PutByte(addr, byte);
+      break;
+    default:
+      break;
+  }
+}
+
+uint8_t a8machine_peek(uint16_t addr) {
+  const uint8_t *page = readMap[addr >> 8];
+  return page != NULL ? page[addr & 0xFF] : 0xFF;
+}
+
+// ---------------------------------------------------------------------------
+// Input, once per frame (after MCUME's INPUT_Frame)
+// ---------------------------------------------------------------------------
+
+// Called by POKEY on every line; nothing to do (no mice).
+void INPUT_Scanline(void) {}
+
+static void inputFrame(void) {
+  static int lastKey = AKEY_NONE;
+  static bool lastBreak = false;
+
+  for (int j = 0; j < 2; j++) {
+    GTIA_TRIG[j] = a8machine_input.trig[j] ? 0 : 1;
+  }
+  INPUT_key_consol = (UBYTE)(~a8machine_input.consol & 0x07);
+
+  bool breakKey = a8machine_input.breakKey;
+  if (breakKey && !lastBreak && (POKEY_IRQEN & 0x80)) {
+    POKEY_IRQST &= (UBYTE)~0x80;
+    CPU_GenerateIRQ();
+  }
+  lastBreak = breakKey;
+
+  POKEY_SKSTAT |= 0x0C;
+  if (a8machine_input.shift) POKEY_SKSTAT &= (UBYTE)~0x08;
+
+  int key = a8machine_input.key;
+  if (key < 0) {
+    lastKey = AKEY_NONE;
+    return;
+  }
+  POKEY_SKSTAT &= (UBYTE)~0x04;
+  // Only SHIFT or CTRL changed: no new key.
+  if (((key ^ lastKey) & ~AKEY_SHFTCTRL) == 0) return;
+  lastKey = key;
+  POKEY_KBCODE = (UBYTE)key;
+  if (POKEY_IRQEN & 0x40) {
+    if (POKEY_IRQST & 0x40) {
+      POKEY_IRQST &= (UBYTE)~0x40;
+      CPU_GenerateIRQ();
+    } else {
+      POKEY_SKSTAT &= (UBYTE)~0x40;  // keyboard overrun
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Machine
+// ---------------------------------------------------------------------------
+
+void a8machine_coldStart(void) {
+  // Power-on RAM: zero. (Real RAM holds a pattern; the OS clears it.)
+  memset(a8machine_ram, 0, sizeof(a8machine_ram));
+  piaReset();
+  buildMap();
+  ANTIC_Reset();
+  POKEY_Initialise();
+  ANTIC_NMIEN = 0x00;
+  ANTIC_NMIST = 0x00;
+  for (int i = 0; i < 4; i++) GTIA_TRIG[i] = 1;
+  // TRIG3 on the XL reads 1 with a cartridge in the slot, 0 without; the
+  // OS compares it with its copy GINTLK. No cartridges yet.
+  if (roms.machine == A8MACHINE_XL) GTIA_TRIG[3] = 0;
+  memset((void *)&a8machine_input, 0, sizeof(a8machine_input));
+  a8machine_input.key = AKEY_NONE;
+  INPUT_key_consol = 0x07;
+  CPU_Reset();
+}
+
+void a8machine_init(const A8MachineRoms *romsIn) {
+  roms = *romsIn;
+  ANTIC_Initialise();
+  GTIA_Initialise();
+  POKEY_Initialise();
+  a8machine_coldStart();
+}
+
+void a8machine_frame(void) {
+  inputFrame();
+  GTIA_Frame();
+  ANTIC_Frame(1);  // ends with emu_DrawVsync
+  POKEY_Frame();
+}

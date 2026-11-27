@@ -9,8 +9,12 @@
 #include "emul.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 // inclusw in the C file to avoid multiple definitions
+#include "a8host.h"
+#include "a8machine.h"
+#include "a8roms.h"
 #include "aconfig.h"
 #include "chandler.h"
 #include "commemul.h"
@@ -22,6 +26,7 @@
 #include "ff.h"
 #include "gconfig.h"
 #include "memfunc.h"
+#include "hardware/clocks.h"
 #include "network.h"
 #include "pico/stdlib.h"
 #include "reset.h"
@@ -57,6 +62,8 @@ static void cmdGet(const char *arg);
 static void cmdPutInt(const char *arg);
 static void cmdPutBool(const char *arg);
 static void cmdPutString(const char *arg);
+static void cmdAtari(const char *arg);
+static void emul_factoryReset(void);
 
 // Command table
 static const Command commands[] = {
@@ -64,6 +71,7 @@ static const Command commands[] = {
     {"h", cmdHelp},
     {"e", cmdExit},
     {"f", cmdFirmware},
+    {"a", cmdAtari},
     {"x", cmdBooster},
     {"?", cmdHelp},
     {"s", cmdSettings},
@@ -148,10 +156,13 @@ static void __not_in_flash_func(emul_pollTick)(void) {
 static bool resetDeviceAtBoot = true;
 
 static void showTitle() {
-  term_printString(
-      "\x1B"
-      "E"
-      "Microfirmware test app - " RELEASE_VERSION "\n");
+  // The running clock and voltage, so it is obvious which build is on the
+  // device while the clock is being qualified.
+  char title[TERM_SCREEN_SIZE_X + 8];
+  snprintf(title, sizeof(title), "\x1B" "E" "Atari8 test - %s - %lu MHz %s\n",
+           RELEASE_VERSION, (unsigned long)(clock_get_hz(clk_sys) / 1000000),
+           VOLTAGE_VALUES[RP2040_VOLTAGE]);
+  term_printString(title);
 }
 
 // What the ST told this RP at its boot: its hello, then its machine (the _MCH
@@ -208,10 +219,14 @@ static void menu(void) {
   showTitle();
   term_printString("\n");
   term_printString("[S]ettings     | [F]irmware launch\n");
-  term_printString("[E]xit desktop | [X] Back to Booster\n\n");
+  term_printString("[E]xit desktop | [X] Back to Booster\n");
+  term_printString("[A]tari status\n\n");
   atariLine(atariLineShown, sizeof(atariLineShown));
   term_printString(atariLineShown);
   term_printString("\n");
+  char romLine[TERM_SCREEN_SIZE_X + 2];
+  snprintf(romLine, sizeof(romLine), "Atari ROMs: %s\n", a8roms_status());
+  term_printString(romLine);
 
   // Display network information
   term_printNetworkInfo();
@@ -224,6 +239,59 @@ static void menu(void) {
 
 // Command handlers
 void cmdMenu(const char *arg) { menu(); }
+
+// The Atari speed test: raw speed of the emulator core on core 1, and its
+// text screen, to show that it booted. Enter 'a' again to refresh, 'm' for
+// the menu.
+void cmdAtari(const char *arg) {
+  (void)arg;
+  menuScreenActive = false;
+  A8HostStats st;
+  a8host_getStats(&st);
+  char line[TERM_SCREEN_SIZE_X + 8];
+  showTitle();
+  if (!st.running) {
+    snprintf(line, sizeof(line), "Atari core not running: %s\n",
+             a8roms_status());
+    term_printString(line);
+    return;
+  }
+  // fps x10 over the last window of A8HOST_WINDOW_FRAMES frames.
+  uint32_t fps10 = st.lastWindowUs
+                       ? (uint32_t)(A8HOST_WINDOW_FRAMES * 10000000ULL /
+                                    st.lastWindowUs)
+                       : 0;
+  snprintf(line, sizeof(line), "%s, %s, F%lu\n", a8roms_status(),
+           st.romsInRam ? "RAM" : "flash", (unsigned long)st.frames);
+  term_printString(line);
+  snprintf(line, sizeof(line),
+           "PC %04X A%02X X%02X Y%02X S%02X P%02X  %02X %02X %02X\n", st.pc,
+           st.a, st.x, st.y, st.sp, st.p, st.code[0], st.code[1], st.code[2]);
+  term_printString(line);
+  snprintf(line, sizeof(line), "PORTB %02X NMIEN %02X IRQEN %02X\n", st.portb,
+           st.nmien, st.irqen);
+  term_printString(line);
+  // Core 1's load: emulating time per frame against the 20,056 us a PAL
+  // frame may take, on average over the window and for the longest frame.
+  uint32_t busyPerFrame = st.busyWindowUs / A8HOST_WINDOW_FRAMES;
+  snprintf(line, sizeof(line), "fps %lu.%lu  load %lu%%  worst %lu%%\n",
+           (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
+           (unsigned long)(busyPerFrame * 100 / A8HOST_FRAME_US),
+           (unsigned long)(st.worstFrameUs * 100 / A8HOST_FRAME_US));
+  term_printString(line);
+  snprintf(line, sizeof(line), "busy %lu us/frame (worst %lu)\n",
+           (unsigned long)busyPerFrame, (unsigned long)st.worstFrameUs);
+  term_printString(line);
+  // The upper part of the Atari's text screen (SAVMSC).
+  for (int row = 0; row < 12; row++) {
+    char text[41];
+    a8host_getScreenRow(row, text);
+    text[39] = '\0';  // keep the terminal from wrapping
+    snprintf(line, sizeof(line), "%s\n", text);
+    term_printString(line);
+  }
+  term_printString("[A] refresh  [M] menu\n");
+}
 
 void cmdHelp(const char *arg) {
   menuScreenActive = false;
@@ -274,6 +342,13 @@ void cmdBooster(const char *arg) {
   keepActive = false;         // Exit the active loop
 }
 
+// SELECT held 10 s: erase the global settings and restart. Core 1 must not
+// run from flash while the settings sector is erased.
+static void emul_factoryReset(void) {
+  a8host_stop();
+  reset_deviceAndEraseFlash();
+}
+
 void cmdSettings(const char *arg) {
   menuScreenActive = false;
   term_cmdSettings(arg);
@@ -286,11 +361,13 @@ void cmdPrint(const char *arg) {
 
 void cmdSave(const char *arg) {
   menuScreenActive = false;
+  a8host_stop();  // flash write: core 1 must not run from flash
   term_cmdSave(arg);
 }
 
 void cmdErase(const char *arg) {
   menuScreenActive = false;
+  a8host_stop();  // flash write: core 1 must not run from flash
   term_cmdErase(arg);
 }
 
@@ -502,7 +579,7 @@ void emul_start() {
   // and the RP restarts into Booster, which then clears every app's settings.
   select_configure();
   select_setResetCallback(reset_device);
-  select_setLongResetCallback(reset_deviceAndEraseFlash);
+  select_setLongResetCallback(emul_factoryReset);
 
   // 5. Init the sd card
   // Most of the apps or microfirmwares will need to read and write files
@@ -554,6 +631,11 @@ void emul_start() {
   SettingsConfigEntry *wifiMode =
       settings_find_entry(gconfig_getContext(), PARAM_WIFI_MODE);
   wifi_mode_t wifiModeValue = WIFI_MODE_STA;
+#if defined(A8_NO_WIFI) && (A8_NO_WIFI != 0)
+  // The Atari emulator leaves Wi-Fi off: no RAM for lwIP's buffers, and no
+  // network traffic competing with the emulator for the flash cache.
+  wifiMode = NULL;
+#endif
   if (wifiMode == NULL) {
     DPRINTF("No WiFi mode found in the settings. No initializing.\n");
   } else {
@@ -595,6 +677,11 @@ void emul_start() {
       DPRINTF("WiFi mode is AP. No initializing.\n");
     }
   }
+
+  // Start the Atari core on core 1, if the SD card or the flash has its
+  // ROMs. Before the menu, which shows what the ROM loader found (and
+  // a8roms_status why it did not start).
+  (void)a8host_start();
 
   // 7. Now complete the terminal emulator initialization
   // The terminal emulator is used to interact with the user to configure the
@@ -681,6 +768,8 @@ void emul_start() {
     // Reset the device
     reset_device();
   } else {
+    // Core 1 must not run from flash during the write, nor survive the jump.
+    a8host_stop();
     // Before jumping to the booster app, let's clean the settings
     // Set emulation mode to 255 (setup menu)
     settings_put_integer(aconfig_getContext(), ACONFIG_PARAM_MODE,

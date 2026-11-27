@@ -1,0 +1,63 @@
+/**
+ * File: a8host.h
+ * Description: Runs the Atari core (MCUME pico800 + a8machine) on core 1 of
+ * the RP2040 and reports how fast it runs.
+ * License: GPL v3
+ */
+
+#ifndef A8HOST_H
+#define A8HOST_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Speed figures, measured on core 1 over windows of A8HOST_WINDOW_FRAMES
+// emulated frames. The core is paced to the PAL Atari's frame rate; "busy"
+// is the time it spends emulating, the rest it waits for the next frame.
+#define A8HOST_WINDOW_FRAMES 100
+// A PAL Atari frame: 312 lines of 114 cycles at 1,773,447 Hz = 20,056 us.
+#define A8HOST_FRAME_US 20056
+
+typedef struct {
+  bool running;           // core 1 has been started
+  int machine;            // A8MACHINE_*
+  bool romsInRam;         // ROMs copied to RAM (A8_ROMS_IN_RAM)
+  uint32_t frames;        // frames emulated since the start
+  uint32_t lastWindowUs;  // duration of the last complete window
+  uint32_t busyWindowUs;  // time spent emulating in the last window
+  uint32_t worstFrameUs;  // longest a single frame took to emulate so far
+  // The 6502 as core 0 sees it now (read while core 1 runs, for diagnosis):
+  // registers and the three bytes at the program counter.
+  uint16_t pc;
+  uint8_t a, x, y, sp, p;
+  uint8_t code[3];
+  uint8_t portb;          // PORTB as the XL memory control sees it
+  uint8_t nmien, irqen;   // ANTIC NMIEN, POKEY IRQEN
+} A8HostStats;
+
+// Bring the ROMs from the SD card (a8roms), cold-start the Atari and start
+// emulating it on core 1. Call once. False, with nothing started, when
+// there are no usable ROMs (a8roms_status says why).
+bool a8host_start(void);
+
+// Hold core 1 in reset. Call before anything that writes the flash or
+// leaves this app: core 1 executes from flash (XIP), which a flash write
+// takes away, and a jump to Booster does not reset core 1.
+void a8host_stop(void);
+
+// A copy of the current speed figures.
+void a8host_getStats(A8HostStats *stats);
+
+// One row (0..23) of the Atari's text screen (SAVMSC) as ASCII, 40
+// characters plus terminator. Inverse video (the cursor) comes out as '_'.
+void a8host_getScreenRow(int row, char *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // A8HOST_H

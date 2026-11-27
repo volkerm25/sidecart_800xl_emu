@@ -58,16 +58,31 @@ upload_s3.sh
 build/
 dist/
 .cache/
-.claude/
+.claude/*
+!.claude/agents/
 .DS_Store
 
-# Local planning notes, kept on the developer's machine only. Nothing that is
-# committed may reference a path under docs/ or name an item from it: inline
-# the information instead.
-docs/
+# Local planning notes (the template's backlog folder), kept on the developer's
+# machine only. Design documents directly under docs/ are tracked.
+docs/epics/
 
 # Host-side developer tools: capture and build output
 tools/dev/logs/
 tools/dev/builds/
 *.pyc
 __pycache__/
+
+# Games, disk images, state dumps and photos kept in the project folder
+# while testing: not ours to publish.
+/*.atr
+/*.xex
+/*.car
+/*.rom
+/*.bin
+/*.png
+!/icon.png
+
+# Host test build output (tools/host/build.sh)
+/tools/host/a8test
+/tools/host/a8test-xl
+*.ppm

@@ -111,6 +111,17 @@ add_subdirectory(u8g2)
 add_subdirectory(${FATFS_SDK_PATH}/src build)
   
 # Tell CMake where to find the executable source file
+# System clock and core voltage, overridable from the environment of
+# build.sh: RP_CLOCK_KHZ=250000 RP_VOLTAGE=VREG_VOLTAGE_1_15 ./build.sh ...
+if(DEFINED ENV{RP_CLOCK_KHZ} AND NOT "$ENV{RP_CLOCK_KHZ}" STREQUAL "")
+    add_compile_definitions(RP2040_CLOCK_FREQ_KHZ=$ENV{RP_CLOCK_KHZ})
+    message(STATUS "System clock override: $ENV{RP_CLOCK_KHZ} kHz")
+endif()
+if(DEFINED ENV{RP_VOLTAGE} AND NOT "$ENV{RP_VOLTAGE}" STREQUAL "")
+    add_compile_definitions(RP2040_VOLTAGE=$ENV{RP_VOLTAGE})
+    message(STATUS "Core voltage override: $ENV{RP_VOLTAGE}")
+endif()
+
 add_executable(${PROJECT_NAME} 
         main.c
 )
@@ -143,6 +154,44 @@ target_sources(${PROJECT_NAME} PRIVATE
 
 # Create map/bin/hex/uf2 files
 pico_add_extra_outputs(${PROJECT_NAME})
+
+# Atari emulator core: MCUME pico800 (third_party/MCUME, never edited in
+# place) plus the host layer in a8/. Built from the core: the 6502, ANTIC,
+# GTIA and POKEY. Not built: MCUME's atari800.c (memory map and glue,
+# replaced by a8/a8machine.c), pia.c (replaced there too), pokeysnd.c (the
+# sound goes to the ST's YM2149 instead), sio.c (a stub), the embedded OS
+# ROMs (Atari's; they come from the SD card, a8/a8roms.c) and MCUME's
+# display/ platform layer.
+set(MCUME_PICO800_DIR ${CMAKE_CURRENT_LIST_DIR}/../../third_party/MCUME/MCUME_pico/pico800)
+set(A8_CORE_SOURCES
+    ${MCUME_PICO800_DIR}/cpu.c
+    ${MCUME_PICO800_DIR}/antic.c
+    ${MCUME_PICO800_DIR}/gtia.c
+    ${MCUME_PICO800_DIR}/pokey.c)
+set(A8_HOST_SOURCES
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8machine.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8host.c)
+target_sources(${PROJECT_NAME} PRIVATE ${A8_CORE_SOURCES} ${A8_HOST_SOURCES})
+# The core's headers (atari.h, memory.h, ...) come first for these, so
+# they do not collide with the template's. a8core.h declares what the core
+# calls without a prototype.
+set_source_files_properties(${A8_CORE_SOURCES} ${A8_HOST_SOURCES} PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/a8;${MCUME_PICO800_DIR}")
+# Third-party code: its warnings are not ours to fix.
+set_source_files_properties(${A8_CORE_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/a8/a8core.h")
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/a8)
+# The ROM loader needs only the template's headers.
+target_sources(${PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8roms.c)
+# The emulator runs without Wi-Fi (see lwipopts.h and emul.c).
+add_compile_definitions(A8_NO_WIFI=1)
+# A8_ROMS_IN_RAM=1 in the environment of build.sh serves the OS ROM and
+# BASIC from RAM instead of flash (24 KB, see a8/a8roms.c).
+if(DEFINED ENV{A8_ROMS_IN_RAM} AND "$ENV{A8_ROMS_IN_RAM}" STREQUAL "1")
+    add_compile_definitions(A8_ROMS_IN_RAM=1)
+    message(STATUS "Atari ROMs in RAM")
+endif()
 
 # Link libraries required for the project
 target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -322,10 +371,17 @@ add_definitions(-DPICO_FLASH_ASSUME_CORE0_SAFE=1)
 # with the setup menu: 1,696 bytes at the deepest. PICO_HEAP_SIZE is the heap
 # the link guarantees: a build whose static data leaves less fails to link.
 # Measured: 13.1 KB of heap at the peak after boot and the menu commands.
+# A8_ROMS_IN_RAM needs 24 KB more RAM: that build gets 24 KB of heap instead
+# of 32, still nearly twice the measured peak (Wi-Fi stays off).
+if(DEFINED ENV{A8_ROMS_IN_RAM} AND "$ENV{A8_ROMS_IN_RAM}" STREQUAL "1")
+    set(A8_HEAP_SIZE 0x6000)
+else()
+    set(A8_HEAP_SIZE 0x8000)
+endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     PICO_STACK_SIZE=0x1000
     PICO_USE_STACK_GUARDS=1
-    PICO_HEAP_SIZE=0x8000)
+    PICO_HEAP_SIZE=${A8_HEAP_SIZE})
 
 # HTTP only, or HTTP and HTTPS downloads (see APP_DOWNLOAD_HTTPS above)
 add_definitions(-DAPP_DOWNLOAD_HTTPS=${APP_DOWNLOAD_HTTPS})

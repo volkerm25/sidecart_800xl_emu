@@ -1,0 +1,286 @@
+# Atari 800XL / 130XE auf dem SidecarTridge Multi-device – Architektur
+
+Ursprünglich die Übergabe aus `sidecart_c64_emu` (C64-Emulator, v0.4.0, Stand 2026-11-27).
+Abschnitt 0 hält den aktuellen Stand fest; die Abschnitte 1–8 sind die Ausgangslage.
+
+## 0. Stand
+
+### Phase 0 (2026-11-27)
+
+Umgesetzt:
+- Repo aus `md-microfirmware-template` (v1.3.0, derselbe Stand wie beim C64), Remote
+  `template`; das C64-Repo als Remote `c64`. MCUME als flaches Submodul
+  `third_party/MCUME` (Commit `27f6b90`, wie beim C64). Eigene App-UUID
+  `13a10429-2939-457a-a284-c996cfc519c5` (Makefile `APP_UUID`).
+- **Entscheidung: Weg 1, pico800 erweitern.** Gebaut werden nur `cpu.c`, `antic.c`,
+  `gtia.c`, `pokey.c`. Die Speicherkarte steckt in MCUMEs Glue `atari800.c`, nicht im Kern
+  (wegen `PAGED_MEM` geht jeder CPU- und ANTIC-Zugriff über `Atari_GetByte/PutByte`). Sie
+  wird durch `rp/src/a8/a8machine.c` ersetzt – ohne Patch am Kern:
+  - 64 KB RAM, Seitentabellen (256 Zeiger für Lesen und Schreiben, `NULL` = I/O,
+    Schreiben auf ROM in eine Senke).
+  - Die Größe des OS-ROMs wählt den Rechner: 16 KB → 800XL, 10 KB (bzw. 12 KB) → 800 mit
+    OS-B (48 KB RAM, `$C000–$CFFF` unbelegt).
+  - **XL-Banking schon jetzt** (Phase 3 vorgezogen, weil billig): PORTB Bit 0 OS-ROM,
+    Bit 1 BASIC, Bit 7 Self-Test bei `$5000`; Eingänge lesen über die Pull-ups als 1.
+  - PIA komplett eigen: **Fehler in pico800 `pia.c`** – `PIA_PutByte` maskiert die
+    Registernummer mit `0xff03` statt `0x03`, PACTL/PBCTL werden nie geschrieben.
+  - `TRIG3` = 0 auf dem XL (keine Cartridge).
+  - `POKEYSND_Update(addr, val, chip, gain)` wird bei jedem POKEY-Audio-Schreibzugriff
+    gerufen – dort setzt die YM-Übersetzung (Phase 5) an. `pokeysnd.c` wird nicht gebaut.
+  - `a8core.h` (per `-include`) liefert Prototypen, die der Kern implizit verwendet
+    (GCC 14 bricht sonst ab).
+- `a8roms.c`: OS und BASIC von `/atari8/roms` in Flash (`A8ROMS_FLASH`, 28 KB ab
+  `0x10119000`: OS als 16 KB ab `$C000`, BASIC, Deskriptor). Namen: `atarixl.rom`,
+  `atariosb.rom`, `ataribas.rom` (plus übliche Alternativen, siehe `a8roms.c`).
+  `A8_ROMS_IN_RAM=1` legt sie zum Vergleich ins RAM.
+- `a8host.c`: core 1 rechnet Frames im PAL-Takt (20.056 µs), misst Last und schlechtesten
+  Frame. Setup-Menü `A` zeigt fps, Last, CPU-Zustand, PORTB und den Textbildschirm (SAVMSC).
+  Noch kein Bild, Ton oder Eingabe zum/vom ST.
+- WLAN aus (`A8_NO_WIFI`), lwIP-Puffer minimal; core 1 wird vor jedem Flash-Schreiben
+  gestoppt (Settings speichern/löschen, Werksreset, Sprung in den Booster).
+- Host-Test `tools/host/` baut denselben Kern mit `a8machine.c` für den PC (ROMs dafür nur
+  aus MCUMEs Arrays, nie in der Firmware).
+
+Gemessen:
+- **Host-Test (PC):** 800 mit OS-B bootet ins Memo Pad, 800XL ohne BASIC in den Self-Test
+  (Bild korrekt). Beim Memo Pad ist die erste Textzeile oben angeschnitten – gegen
+  Atari800 prüfen.
+- **Belegung (Release-Build, 250 MHz):** `.data` + `.bss` 146 KB (davon 64 KB Atari-RAM),
+  mit 32 KB Heap 175 KB von 192 KB → ~17 KB Reserve. `.data` endet bei `0x20002F90`
+  (Klippe `0x20004000`). Flash 237 KB. `CPU_GO` (12 KB) und die Kerntabellen liegen im
+  Flash (XIP).
+- **Auf dem Gerät (250 MHz / 1,15 V, ROMs im Flash, kein Bild/Ton zum ST):**
+  **49,8 fps, Last 49 %, schlechtester Frame 53 %** (C64 zum Vergleich: ~75 % mit Bild
+  und Ton). Echtzeit ist damit ohne Optimierung erreicht.
+- **ROMs im RAM** (`A8_ROMS_IN_RAM=1`, Heap dafür 24 KB, nur 920 Byte RAM frei):
+  49,8 fps, Last 49 %, schlechtester Frame 60 % – kein Gewinn, der XIP-Cache fängt die
+  OS-Zugriffe ab (der Höchstwert hängt davon ab, was seit dem Start lief).
+  **Entscheidung: ROMs bleiben im Flash**, die 24 KB RAM bleiben frei.
+
+Phase 0 abgeschlossen. Nächster Schritt: Phase 1 (Bild). Reserve für später, falls die
+Last mit Bild und Ton zu hoch wird: `CPU_GO`/ANTIC-Renderer ins RAM, `Atari_GetByte` inline
+(Patch an `memory.h`).
+
+## 1. Konzept (gleich wie beim C64)
+
+- Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,
+  GTIA, POKEY, PIA), core 0 macht alles andere (Bildumwandlung, Befehle vom ST, SD-Karte, Menü).
+- Der **Atari ST** (normaler ST, keine STE-Funktionen) ist nur Terminal: Er zeigt das Bild
+  (Low-Res 320×200, 16 Farben), spielt den Ton über den YM2149 und liefert Tastatur und Joystick.
+- Dateien (Disk-Images, Programme, Cartridges, ROMs) kommen von der SD-Karte der Cartridge.
+- Grundlage ist `md-microfirmware-template` (als Remote `template`), der Emulatorkern ein
+  Git-Submodul unter `third_party/`, das **nie** im Submodul geändert wird; Korrekturen werden
+  beim Build per CMake-Patchskript angewendet (wie `rp/src/c64/patch_mcume.cmake`).
+
+## 2. Der Kern: MCUME `pico800` – was er kann und was nicht
+
+MCUME enthält `MCUME_pico/pico800` (RP2040), `MCUME_pico2/pico800` (RP2350, fast identisch)
+und `pico5200`. `pico800` ist eine stark abgespeckte Fassung von **Atari800** (GPL v2+,
+David Firth / Atari800-Team), ca. 10.800 Zeilen:
+
+| Vorhanden | Fehlt |
+|---|---|
+| 6502 (`cpu.c`, mit ESC-Opcodes `$F2`/`$D2` für Traps, `ESC_Run` ist leer) | XL/XE-Speicherverwaltung (PORTB-Banking, OS-ROM ausblendbar, Self-Test, BASIC an/aus) |
+| ANTIC zeilenweise (`antic.c`), gibt pro Zeile 320 Pixel als 8-Bit-Palettenindex aus (`emu_DrawLinePal16`, 240 Zeilen) | 130XE-Zusatzspeicher (4 × 16 KB) |
+| GTIA, POKEY, `pokeysnd.c` (Sample-Synthese) | SIO-Laufwerk (`sio.c` ist ein 55-Zeilen-Stumpf), ATR, XEX-Lader |
+| PIA (Joystick-Ports) | Cartridge-Typen außer 8/16 KB ohne Banking |
+| Atari 800 mit **OS-B**, 48 KB RAM (`MEMORY_SIZE 0xC000`, Schreiben nur unter `$8000`) | BASIC, PAL/NTSC-Wahl, Tastatur-Feinheiten |
+
+Die OS-ROMs liegen als C-Arrays im Submodul (`romatariosa.h`, `romatariosb.h`, `romatarixl.h`).
+Sie sind urheberrechtlich geschützt (Atari) und dürfen **nicht** in die eigene Firmware
+eingebaut und veröffentlicht werden – siehe Abschnitt 6.
+
+**Konsequenz:** `pico800` reicht als Start für Bild/Ton/Takt, aber 800XL/130XE heißt: Speicher-
+verwaltung, SIO und XEX selbst ergänzen. Zwei Wege, in Phase 0 zu entscheiden:
+
+1. **pico800 erweitern** (wie beim C64: Kern + eigene Module + Patches). Schnellster Start,
+   bekannter Weg. Fehlende Teile aus Atari800 übernehmen (gleiche Lizenzfamilie, GPL v2+ → v3 ok).
+2. **Aktuelles Atari800 direkt** (`memory.c`, `sio.c`, `binload.c`, `cartridge.c`) zuschneiden.
+   Genauer, aber deutlich größer; Platz und Takt auf dem RP2040 zuerst messen.
+
+Empfehlung: Weg 1, erst 800 mit OS-B lauffähig machen, dann XL-Banking ergänzen.
+
+## 3. Hardware-Budget (das größte Risiko)
+
+- **RAM:** RP2040 hat 192 KB „normales“ RAM + 64 KB Cartridge-Fenster (`ROM_IN_RAM`, das der
+  ST bei `$FA0000` liest; dort liegen Bildpuffer und Austauschdaten). Der C64-Build belegte rund
+  171 KB der 192 KB, davon 64 KB C64-RAM.
+  - **800XL (64 KB):** passt voraussichtlich ähnlich wie der C64.
+  - **130XE (128 KB):** 64 KB mehr passen auf dem RP2040 sehr wahrscheinlich nicht. Optionen:
+    erst 800XL; 130XE nur auf RP2350 (520 KB); oder Bank-RAM in ungenutzte Teile des
+    Cartridge-Fensters legen (eng, prüfen).
+- **Takt:** Atari-CPU 1,79 MHz (PAL 1,77) statt 0,985 MHz beim C64, dazu ANTIC-DMA und
+  DLIs pro Zeile. Der C64 lief bei 250 MHz / 1,15 V (`RP_CLOCK_KHZ`, `RP_VOLTAGE` im Makefile).
+  In Phase 0 als Erstes messen, ob `pico800` auf core 1 Echtzeit schafft.
+- **Flash:** App-Slot endet bei `0x10120000` (danach Booster, nie beschreiben). Beim C64:
+  Code, dahinter Cartridge-Daten bis zu einem 4-KB-Deskriptor, dann 24 KB für ROMs von der SD.
+
+## 4. Was vom C64-Projekt übernommen werden kann
+
+Fast 1:1:
+- **ST-Seite `target/atarist/src/userfw.s`** (Viewer): kopiert sich ins ST-RAM, kopiert
+  geänderte Zeilen (Zeilenstempel) in einen Doppelpuffer, wechselt im VBL, setzt die Palette pro
+  Bild, schreibt YM-Register aus einer Queue im VBL, übernimmt den ACIA-Vektor (`$118`) für
+  Tastatur/Joystick und schickt eine 16-Byte-Tastenmatrix per Befehl, reicht die ersten 50 VBLs
+  an TOS durch und schaltet den Tastenklick (conterm Bit 0/1) aus, Boot-ID-Prüfung → bei
+  RP-Neustart ST-Reset über `$4`, Q-Beenden über Zähler im Fenster, F10-Menü als Text-Overlay.
+- **core-0-Bildpipeline (`c64video`)**: Zeile als Palettenindizes → ST-Bitplanes ins Fenster,
+  Stempel pro Zeile. `pico800` liefert bereits Zeilen mit 320 Pixeln – gleiche Schnittstelle.
+- **Menü (`c64menu`)**: sortierte Dateiliste, Overlay, Boot-ID.
+- **Flash-Speicher für Cartridges (`c64cart`)**: 8-KB-Slots, Deskriptor, leere Bänke belegen
+  nichts, gleiche Datei wird nicht neu geschrieben. Für Atari-CAR (XEGS, Williams, OSS, SDX,
+  AtariMax …) wiederverwendbar.
+- **ROMs von SD (`c64roms`)**: beim ersten Start in Flash kopieren, Trap-Opcodes einpatchen.
+- **Diagnose:** Status-Overlay (Keypad `(`), Dump (Keypad `)`) nach `/…/dump.bin` mit
+  Crash-Record, core-1-Position, Zustand; `tools/dev/c64dump.py` (state, dis, hex, find, trace);
+  PC-Trace-Ring (`C64_PC_TRACE`: Adressbereich / SP-Grenze / BRK).
+- **Release-Kette:** `Makefile` (`deploy`, `release`), `.github/workflows/release.yml`,
+  `tools/make_apps_json.py` (apps.json mit previous_versions), `desc/app.json`, `.gitignore`
+  (Spiele, Fotos, Dumps nie committen).
+- **Agents** in `.claude/agents/`: `sidecartridge-md-expert`, `atari-st-expert`,
+  `static-analysis-expert` übernehmen; `mcume-expert` durch einen Atari-8-Bit-Agenten ersetzen
+  (6502, ANTIC/GTIA/POKEY/PIA, SIO, OS-ROM, Atari800-Quelltext).
+
+### Dateien aus `sidecart_c64_emu` holen
+
+Das neue Repo frisch aus `md-microfirmware-template` anlegen (nicht dieses Repo kopieren) und
+nur die Dateien holen, die im C64-Projekt gegenüber dem Template geändert oder neu sind.
+Am einfachsten mit dem C64-Repo als zweitem Remote: `git checkout c64/main -- <pfad>`.
+
+Fast unverändert:
+- `.claude/agents/sidecartridge-md-expert.md`, `atari-st-expert.md`,
+  `static-analysis-expert.md` (im Analyse-Agenten den Projektnamen anpassen)
+- `tools/make_apps_json.py`
+- `.github/workflows/release.yml`
+- `Makefile` (`deploy`, `release`, Takt/Spannung; App-UUID ersetzen)
+- `.gitignore` (Spiele/Fotos/Dumps; `*.d64`/`*.crt` → `*.atr`/`*.xex`/`*.car`)
+- `rp/src/memmap_rp.ld` (Code / Cartridge-Daten / Deskriptor / ROMs; Größen nach Phase 0)
+
+Als Vorlage, angepasst:
+- `target/atarist/src/userfw.s` – der ST-Viewer; Tastenbelegung, Befehlsnamen, YM-Queue für POKEY
+- `rp/src/emul.c` – core-1-Start, Menü, Befehls-Callbacks
+- `rp/src/CMakeLists.txt` – Kern als Bibliothek, Patchskript, Trace-Option
+- `rp/src/include/constants.h`, `rp/src/main.c` (Takt), `rp/src/lwipopts.h` – kleine
+  Änderungen, mit `git diff template/main -- <datei>` ansehen
+- aus `rp/src/c64/` (umbenennen, z. B. `a8video.c`):
+  - `c64video.c/.h` – Zeilen → ST-Bitplanes mit Stempeln; Farbreduktion neu
+  - `c64menu.c/.h` – Menü, sortierte Liste, Boot-ID
+  - `c64cart.c/.h` – Flash-Speicher; Banking für CAR-Typen neu
+  - `c64roms.c/.h` – ROMs von SD in Flash
+  - `c64input.c/.h` – Tastenmatrix vom ST; Zuordnung neu
+  - `c64host.cpp/.h` – core-1-Pause/Reset beim Flashen, Dump, core-1-Marker
+  - `emuapi.h`, `platform_config.h` – Schnittstelle zu MCUME
+  - `patch_mcume.cmake` – nur als Muster, Inhalt ist C64-spezifisch
+- `tools/dev/c64dump.py` – Dump-Format und 6502-Disassembler übernehmen, Chipregister auf
+  ANTIC/GTIA/POKEY/PIA umstellen
+- `desc/app.json` – Name, Beschreibung, Tags, neue UUID
+
+Nur zum Nachschlagen:
+- `docs/ARCHITEKTUR.md` (Messungen und Entscheidungen zur ST-Ein-/Ausgabe gelten weiter)
+- `README.md`, `CHANGELOG.md` (Gliederung als Muster)
+- `.claude/agents/mcume-expert.md` (Muster für einen Atari-8-Bit-Agenten)
+
+Nicht kopieren:
+- `c64drive.c`, `c64machine.cpp`, `c64sid.c` – beim Atari ersetzt durch SIO/XEX/POKEY
+  (höchstens abschauen, wie Traps und die YM-Übersetzung gebaut sind)
+- `rp/src/include/target_firmware.h` (wird beim Build erzeugt)
+- `icon.png` (neues Icon, z. B. mit 800XL)
+- Dumps, Fotos, Spiele, `dist/`
+
+## 5. Was neu bzw. anders ist als beim C64
+
+### Bild
+- ANTIC: Display-Listen, viele Modi, Scrolling, 320 Pixel Breite in normaler Playfield-Breite
+  (weite Playfields werden beschnitten), typischerweise 192 Zeilen → passt auf 320×200.
+- **Farben sind die eigentliche Schwierigkeit:** GTIA hat 128/256 Farben, der ST zeigt 16 aus
+  512 gleichzeitig. Pro Zeile nutzt ein Spiel meist ≤ 9 Farbregister (4 Playfield, Hintergrund,
+  4 Player), aber DLIs ändern Farben zeilenweise. Plan: pro Bild die benutzten Atari-Farben
+  zählen, auf 16 ST-Farben reduzieren (nächste Farbe in der 3-Bit-pro-Kanal-ST-Palette);
+  später optional Palettenwechsel pro Zeilenband per MFP Timer B auf dem ST.
+- GTIA-Modi 9/10/11 (16 Helligkeiten/Farben) brauchen eigene Abbildung.
+
+### Ton
+- POKEY: 4 Kanäle, Polynomzähler, 16-Bit-Kopplung, Hochpass. YM hat 3 Kanäle + Rauschen.
+  Wie beim SID: Register übersetzen (Frequenz, Lautstärke, „distortion“ → Rauschen),
+  vierten Kanal weglassen oder mischen. `pokeysnd.c` (Sample-Synthese) wird nicht gebraucht.
+
+### Eingabe
+- Atari-Joystick (DB9) ist elektrisch wie der ST-Joystick – Abbildung trivial, 1 Feuerknopf.
+- Tasten, die der ST nicht hat: START / SELECT / OPTION (z. B. F1–F3), HELP (ST-Help), BREAK,
+  RESET (Warmstart), Inverse/Atari-Taste, CAPS. Shift/Control über POKEY SKSTAT/KBCODE.
+- Paddles nicht vorgesehen.
+
+### Dateien
+- **XEX** (Binärdateien): einfach auf der RP-Seite laden – Segmente in den Speicher schreiben,
+  INITAD (`$02E2`) nach jedem Segment anspringen, RUNAD (`$02E0`) am Ende. Wie der LOAD-Trap
+  beim C64.
+- **ATR** (Disk-Images): High-Level-SIO über Trap auf `SIOV` (`$E459`, ESC-Opcode wie in
+  Atari800 `sio.c`): Sektor lesen/schreiben direkt aus dem Image. Viel einfacher als die
+  1541-Frage beim C64, weil das OS alle Diskzugriffe über SIOV leitet. **Aber:** Spiele mit
+  eigenem SIO-Lader (POKEY seriell direkt, Kopierschutz, Turbo) laufen damit nicht – gleiche
+  Grenze wie Schnelllader beim C64. Später optional: POKEY-SIO auf Byte-Ebene emulieren.
+- **CAR** (Cartridges mit Header): Typ aus dem Header, Banking im Flash wie beim C64.
+- ATR-Schreiben: erst nur lesen; Schreiben auf SD ist möglich, aber Vorsicht wegen core 1 (s. u.).
+
+### ROMs
+- Atari-OS (XL/XE: 16 KB, „Rev. 2“) und BASIC (8 KB, Rev. C) sind urheberrechtlich geschützt →
+  wie beim C64 von der SD laden (`/atari8/roms/…`), nicht mitliefern.
+- Alternative zum Mitliefern: **AltirraOS** und **Altirra BASIC** (freie Nachbauten von Avery
+  Lee). Lizenz vor dem Einbau prüfen; damit liefe die App ohne Nutzer-ROMs. Kompatibilität mit
+  manchen Spielen geringer als mit dem Original-OS.
+
+## 6. Gelernte Lektionen (gelten unverändert)
+
+- **RAM-Klippe:** Im C64-Build musste `.data` unter `0x20004000` bleiben (16-KB-Ausrichtung des
+  Befehlsrings `commRing`). Neue Globals uninitialisiert anlegen oder Map prüfen.
+- **Flash schreiben nur mit gestopptem core 1** (`multicore_reset_core1`), weil core 1 aus dem
+  Flash (XIP) läuft; danach neu starten. Beim C64: Cartridge einlegen = pausieren, core 1 reset,
+  flashen, neu starten.
+- **HardFault-Handler von fatfs-sdk führt BKPT aus** → ohne Debugger hängt core 1 (Lockup).
+  Darum Dump mit Crash-Record und `addr2line` auf der ELF **genau** des Builds, der den Dump
+  geschrieben hat (ELF vor dem nächsten Build sichern).
+- **Kein Debug-Probe:** Dev-Loop über `make deploy` (Release-Build mit Dev-UUID
+  `44444444-4444-4444-8444-444444444444`) und Upload über die Dev-API des Boosters
+  (`sidecart.local`); Nutzer wechselt in den Booster. Release-Builds auch zum Entwickeln, sonst
+  fehlt Flash.
+- **Typische Kernfehler**, die beim C64 echte Spiele kaputt machten und beim Atari-Kern geprüft
+  werden sollten: undokumentierte Opcodes, Doppel-Schreibzugriff von RMW-Befehlen auf I/O,
+  Dummy-Lesezugriffe bei indizierter Adressierung, IRQ/NMI-Flanken- vs. Pegelsemantik
+  (ANTIC NMIST/NMIRES, POKEY IRQST), Pull-ups an Eingangs-Ports (PIA PORTA/PORTB), sofortiges
+  Auslösen beim Setzen des Vergleichswerts. Jeweils gegen einen Referenzemulator prüfen.
+- **Referenzemulator:** Beim C64 VICE (x64sc) mit Binär-Monitor für Speichervergleiche. Für den
+  Atari: **Atari800** (Linux, gleicher Ursprungscode, gut vergleichbar) oder **Altirra**
+  (genauer, Windows/Wine, mit Debugger).
+- **Hypothesen mit Belegen prüfen:** Beim C64 waren mehrere plausible Ursachen falsch (Raster,
+  Sprites, NMI); erst Dump/Trace-Vergleich mit VICE fand die echte Ursache.
+- **Store:** Veröffentlichung über GitHub-Release mit `apps.json` am Release; der Store
+  (`sidecartridge-microfirmwares-store`) bekommt einmal einen PR mit dem Origin
+  (zuerst Testkanal `origins/atari-st-test.json`). Eigene App-UUID erzeugen und in
+  `desc/app.json` eintragen.
+- **Arbeitsweise:** Commit erst nach Gerätetest; Commit-Messages englisch, keine
+  KI-Attribution; Tags nur lokal setzen, der Nutzer pusht; Datumsänderung in
+  `target_firmware.h` vor dem Commit zurücknehmen.
+
+## 7. Phasenplan
+
+0. **Machbarkeit:** Template-Repo anlegen (neue UUID), MCUME als Submodul, `pico800` als
+   Bibliothek bauen, core 1 starten, Atari-800-OS-B (von SD) booten, **Takt messen**
+   (Frames/s ohne ST-Ausgabe). RAM- und Flash-Belegung aus der Map notieren.
+   Entscheiden: pico800 erweitern oder Atari800 zuschneiden; 800XL vs. 130XE.
+1. **Bild:** Zeilen → ST-Bitplanes, Palette pro Bild mit Farbreduktion, Viewer aus dem C64
+   übernehmen. Ziel: Memo-Pad/Self-Test bzw. BASIC-Bildschirm.
+2. **Eingabe:** Tastaturmatrix → POKEY KBCODE/SKSTAT, Konsolentasten, Joystick, BREAK/RESET.
+3. **XL-Speicher:** PORTB-Banking, XL-OS, BASIC an/aus (OPTION beim Booten).
+4. **Dateien:** XEX-Lader, dann ATR über SIOV-Trap, Menü mit Dateiliste (F10).
+5. **Ton:** POKEY → YM.
+6. **Cartridges:** CAR-Typen im Flash.
+7. **Release:** README, CHANGELOG, GitHub Actions, Store-PR (Testkanal).
+8. Danach: Kompatibilität (Spieleliste gegen Atari800/Altirra), DLI-Farben per Timer B,
+   ggf. 130XE auf RP2350.
+
+## 8. Offene Fragen für den Start
+
+- Schafft `pico800` auf dem RP2040 bei 250 MHz Echtzeit (PAL, 50 Hz)?
+- Reicht das RAM für 64 KB Atari-RAM + Kern + Template (Map nach Phase 0)?
+- Original-OS von SD oder AltirraOS mitliefern (Lizenz)?
+- Wie viele Farben brauchen typische Spiele pro Bild, und reicht eine Palette pro Bild?
