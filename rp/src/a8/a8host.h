@@ -51,6 +51,14 @@ bool a8host_start(void);
 // takes away, and a jump to Booster does not reset core 1.
 void a8host_stop(void);
 
+// Core 0: hold the Atari between two frames (true) or let it run on.
+// Pausing waits up to 100 ms until core 1 has stopped.
+void a8host_setPaused(bool paused);
+
+// Core 0: cold-start the Atari at the next frame, with BASIC or without
+// (OPTION held, for games and XEX files; only the XL has BASIC built in).
+void a8host_boot(bool withBasic);
+
 // A copy of the current speed figures.
 void a8host_getStats(A8HostStats *stats);
 

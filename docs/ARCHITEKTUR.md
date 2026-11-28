@@ -107,6 +107,25 @@ Umgesetzt (`a8input.c`):
 Gemessen (Gerät): alle Tasten funktionieren, BASIC-Programme lassen sich eingeben und
 laufen, Konsolentasten, RESET und Kaltstart wirken.
 
+### Phase 4 – Dateien (2026-11-28)
+
+Umgesetzt (`a8sio.c`, `a8media.c`, `a8menu.c`):
+- **SIO-Trap:** SIOV `$E459` im OS wird zu `D2 00 60` (ESC $00, RTS); `cpu.c` wird beim Bau
+  gepatcht (`patch_mcume.cmake`), damit `ESC_Run` `a8esc_run` aufruft. D1 liest Sektoren
+  aus einer ATR-Datei (Status, Lesen; Schreiben/Format → 144 schreibgeschützt).
+- **Prüfsumme:** Das XL-OS prüft beim Einschalten die Summe über `$E000–$FFF7` +
+  `$FFFA–$FFFF` (Wort bei `$FFF8`) und geht bei Abweichung in den Self-Test. Nach dem
+  Patch wird sie korrigiert (nur wenn sie vorher stimmte).
+- **XEX:** virtuelle Diskette mit einem Bootsektor bei `$0100` (DOSVEC → Lader → `ESC $40`
+  je Segment, dann INITAD/RUNAD).
+- **Dateizugriff:** Core 1 bittet Core 0 per Handshake (`a8media_read`, `a8media_poll`),
+  weil FatFs nur auf Core 0 läuft.
+- **Menü:** F10 (Atari pausiert), Liste aus `/atari8`; Return bootet ohne BASIC (OPTION
+  100 Frames gehalten), Space mit BASIC, E auswerfen, R Neustart, Q zum Desktop.
+
+Gemessen (Gerät): `test.xex`/`test.atr` laufen, Gremlins und Midway laufen. Guild of
+Thieves bootet und fragt nach Disk 2 – ein Diskwechsel ohne Neustart fehlt noch.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,

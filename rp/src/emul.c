@@ -15,6 +15,9 @@
 #include "a8host.h"
 #include "a8input.h"
 #include "a8machine.h"
+#include "a8media.h"
+#include "a8menu.h"
+#include "a8sio.h"
 #include "a8roms.h"
 #include "aconfig.h"
 #include "chandler.h"
@@ -224,7 +227,7 @@ static void menu(void) {
   term_printString("\n");
   term_printString("[S]ettings     | [F]irmware launch\n");
   term_printString("[E]xit desktop | [X] Back to Booster\n");
-  term_printString("[A]tari status (F10 leaves picture)\n\n");
+  term_printString("[A]tari status (F10: file menu)\n\n");
   atariLine(atariLineShown, sizeof(atariLineShown));
   term_printString(atariLineShown);
   term_printString("\n");
@@ -274,6 +277,11 @@ void cmdAtari(const char *arg) {
   term_printString(line);
   snprintf(line, sizeof(line), "PORTB %02X NMIEN %02X IRQEN %02X\n", st.portb,
            st.nmien, st.irqen);
+  term_printString(line);
+  const char *drive = a8media_name();
+  snprintf(line, sizeof(line), "D1 %.24s R%lu X%lu\n", drive ? drive : "empty",
+           (unsigned long)a8sio_sectorReads(),
+           (unsigned long)a8sio_xexSegments());
   term_printString(line);
   // Core 1's load: emulating time per frame against the 20,056 us a PAL
   // frame may take, on average over the window and for the longest frame.
@@ -726,6 +734,9 @@ void emul_start() {
     // Drain the ROM3 command ring and dispatch to the registered callbacks on
     // every pass: the ST spins on its answer, so the loop never waits.
     chandler_loop();
+    // A read from drive 1 waits on core 1 until this serves it.
+    a8media_poll();
+    a8menu_poll();
     if (chandler_consumeStBoot()) {
       // A new ST session: nothing typed before the reset carries over, and
       // the ST gets a freshly drawn menu.

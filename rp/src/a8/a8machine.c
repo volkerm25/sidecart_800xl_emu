@@ -290,6 +290,11 @@ static void warmStart(void) {
   }
 }
 
+// Frames OPTION is held for the user (a8machine_holdOption).
+static int optionHoldFrames;
+
+void a8machine_holdOption(int frames) { optionHoldFrames = frames; }
+
 static void inputFrame(void) {
   static int lastKey = AKEY_NONE;
   static bool lastBreak = false;
@@ -309,7 +314,12 @@ static void inputFrame(void) {
   for (int j = 0; j < 2; j++) {
     GTIA_TRIG[j] = a8machine_input.trig[j] ? 0 : 1;
   }
-  INPUT_key_consol = (UBYTE)(~a8machine_input.consol & 0x07);
+  uint8_t consol = a8machine_input.consol;
+  if (optionHoldFrames > 0) {
+    optionHoldFrames--;
+    consol |= 0x04;
+  }
+  INPUT_key_consol = (UBYTE)(~consol & 0x07);
 
   bool breakKey = a8machine_input.breakKey;
   if (breakKey && !lastBreak && (POKEY_IRQEN & 0x80)) {

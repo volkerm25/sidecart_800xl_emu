@@ -163,8 +163,22 @@ pico_add_extra_outputs(${PROJECT_NAME})
 # ROMs (Atari's; they come from the SD card, a8/a8roms.c) and MCUME's
 # display/ platform layer.
 set(MCUME_PICO800_DIR ${CMAKE_CURRENT_LIST_DIR}/../../third_party/MCUME/MCUME_pico/pico800)
+# cpu.c is compiled from a copy with fixes applied (a8/patch_mcume.cmake
+# explains them).
+set(MCUME_PATCHED_DIR ${CMAKE_CURRENT_BINARY_DIR}/mcume)
+foreach(patched cpu.c)
+    add_custom_command(
+        OUTPUT ${MCUME_PATCHED_DIR}/${patched}
+        COMMAND ${CMAKE_COMMAND}
+            -DMCUME_SOURCE=${MCUME_PICO800_DIR}/${patched}
+            -DMCUME_PATCHED=${MCUME_PATCHED_DIR}/${patched}
+            -P ${CMAKE_CURRENT_LIST_DIR}/a8/patch_mcume.cmake
+        DEPENDS ${MCUME_PICO800_DIR}/${patched}
+            ${CMAKE_CURRENT_LIST_DIR}/a8/patch_mcume.cmake
+        COMMENT "Patching MCUME pico800 ${patched}")
+endforeach()
 set(A8_CORE_SOURCES
-    ${MCUME_PICO800_DIR}/cpu.c
+    ${MCUME_PATCHED_DIR}/cpu.c
     ${MCUME_PICO800_DIR}/antic.c
     ${MCUME_PICO800_DIR}/gtia.c
     ${MCUME_PICO800_DIR}/pokey.c)
@@ -172,7 +186,8 @@ set(A8_HOST_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8machine.c
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8host.c
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8video.c
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8input.c)
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8input.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8sio.c)
 target_sources(${PROJECT_NAME} PRIVATE ${A8_CORE_SOURCES} ${A8_HOST_SOURCES})
 # The core's headers (atari.h, memory.h, ...) come first for these, so
 # they do not collide with the template's. a8core.h declares what the core
@@ -183,9 +198,12 @@ set_source_files_properties(${A8_CORE_SOURCES} ${A8_HOST_SOURCES} PROPERTIES
 set_source_files_properties(${A8_CORE_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/a8/a8core.h")
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/a8)
-# The ROM loader needs only the template's headers.
+# The ROM loader, the drive and the file menu need only the template's
+# headers.
 target_sources(${PROJECT_NAME} PRIVATE
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8roms.c)
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8roms.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8media.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8menu.c)
 # The emulator runs without Wi-Fi (see lwipopts.h and emul.c).
 add_compile_definitions(A8_NO_WIFI=1)
 # A8_ROMS_IN_RAM=1 in the environment of build.sh serves the OS ROM and

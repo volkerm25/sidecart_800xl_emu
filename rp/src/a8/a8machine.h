@@ -57,6 +57,10 @@ void a8machine_init(const A8MachineRoms *roms);
 // Core 1: cold start (power on) with the ROMs given to a8machine_init.
 void a8machine_coldStart(void);
 
+// Core 1: hold OPTION for the next frames frames, as if the user did. Before
+// a cold start of the XL, it starts without BASIC.
+void a8machine_holdOption(int frames);
+
 // Core 1: one frame (312 PAL lines). The frame ends in emu_DrawVsync.
 void a8machine_frame(void);
 

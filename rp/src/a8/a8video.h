@@ -50,6 +50,17 @@ void a8video_startConverter(void);
 // line and returns; waits only while all slots are still being converted.
 void a8video_line(int line, const uint8_t *pixels);
 
+// Core 0: the 1 KB font (the OS ROM's character set at $E000) for
+// a8video_setText.
+void a8video_setFont(const uint8_t *osFont);
+
+// Core 0: draw count rows of text (up to 25, 40 characters each) over the
+// top of the picture, white on dark blue, row invertRow in reverse video
+// (-1: none), or with NULL remove them. The converter leaves those lines
+// alone until they are removed. Meant for a paused core 1: a frame ending
+// meanwhile puts its own palette back.
+void a8video_setText(const char *const rows[], int count, int invertRow);
+
 // Core 1: the frame is complete; background is COLBK. Core 0 publishes the
 // frame with its palette and picks the palette for the next one, after
 // converting the frame's lines.

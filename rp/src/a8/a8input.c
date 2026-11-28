@@ -13,6 +13,10 @@
  *
  * The Atari reads one key at a time: the key pressed last counts, until it
  * is released. SKSTAT's SHIFT bit follows the ST's SHIFT keys.
+ *
+ * Every key press is also queued as an event (a8input_nextKey) for the
+ * file menu. While the menu is open (a8input_setMenuMode) the Atari sees no
+ * keys and no joystick.
  */
 
 #include "a8input.h"
@@ -36,7 +40,6 @@
 #define ST_F3 0x3D
 #define ST_F5 0x3F
 #define ST_F6 0x40
-#define ST_F10 0x44
 
 // A mapped key: its Atari code without and with SHIFT (AKEY_* values,
 // SHIFT and CTRL bits included). MAPPED tells a key from an empty entry,
@@ -116,6 +119,14 @@ static const KeyMap stToAtari[128] = {
 static uint16_t quitCount;
 static uint8_t previousKeys[16];
 static uint8_t currentKey;  // scancode of the key the Atari sees, 0 none
+static bool menuMode;
+
+// Key presses for the menu. Producer (the command callback) and consumer
+// (the menu) both run in core 0's main loop.
+#define KEY_QUEUE_SIZE 16
+static A8InputKey keyQueue[KEY_QUEUE_SIZE];
+static unsigned keyQueueHead;
+static unsigned keyQueueTail;
 
 static bool keyDown(const uint8_t *keys, unsigned scancode) {
   return (keys[scancode >> 3] & (1u << (scancode & 7u))) != 0;
@@ -135,7 +146,36 @@ static void updateCurrentKey(const uint8_t *keys) {
   }
 }
 
+static void queueKeyPresses(const uint8_t *keys, bool shift) {
+  for (unsigned scancode = 1; scancode < 0x73; scancode++) {
+    if (!pressed(keys, scancode)) continue;
+    unsigned next = (keyQueueHead + 1u) % KEY_QUEUE_SIZE;
+    if (next == keyQueueTail) break;  // full: drop
+    keyQueue[keyQueueHead].scancode = (uint8_t)scancode;
+    keyQueue[keyQueueHead].shift = shift;
+    keyQueueHead = next;
+  }
+}
+
+static void releaseAll(void) {
+  a8machine_input.joy[0] = 0;
+  a8machine_input.trig[0] = 0;
+  a8machine_input.consol = 0;
+  a8machine_input.shift = false;
+  a8machine_input.key = AKEY_NONE;
+  a8machine_input.breakKey = false;
+  a8machine_input.reset = A8MACHINE_RESET_NONE;
+  currentKey = 0;
+}
+
 static void applyState(const uint8_t *keys) {
+  bool shift = keyDown(keys, ST_LSHIFT) || keyDown(keys, ST_RSHIFT);
+  queueKeyPresses(keys, shift);
+  if (menuMode) {
+    for (unsigned i = 0; i < 16; i++) previousKeys[i] = keys[i];
+    return;  // the menu has the keys; the Atari sees none
+  }
+
   // Joystick port -> Atari joystick 1. The IKBD's bits 0-3 (up, down, left,
   // right) are the order a8machine_input uses. Fire also comes as a mouse
   // button (scancode bit 0).
@@ -149,7 +189,6 @@ static void applyState(const uint8_t *keys) {
   if (keyDown(keys, ST_F3)) consol |= 0x04;  // OPTION
   a8machine_input.consol = consol;
 
-  bool shift = keyDown(keys, ST_LSHIFT) || keyDown(keys, ST_RSHIFT);
   bool ctrl = keyDown(keys, ST_CTRL);
   updateCurrentKey(keys);
   int16_t code = AKEY_NONE;
@@ -171,11 +210,6 @@ static void applyState(const uint8_t *keys) {
   if (keyDown(keys, ST_F6)) reset = A8MACHINE_RESET_COLD;
   a8machine_input.reset = reset;
 
-  if (pressed(keys, ST_F10)) {
-    quitCount++;
-    A8WINDOW_WORDS(A8WINDOW_QUIT_OFFSET)[0] = quitCount;
-  }
-
   for (unsigned i = 0; i < 16; i++) previousKeys[i] = keys[i];
 }
 
@@ -194,6 +228,23 @@ static void commandCb(TransmissionProtocol *protocol, uint16_t *payloadPtr) {
     keys[4 * i + 3] = (uint8_t)value;
   }
   applyState(keys);
+}
+
+bool a8input_nextKey(A8InputKey *key) {
+  if (keyQueueTail == keyQueueHead) return false;
+  *key = keyQueue[keyQueueTail];
+  keyQueueTail = (keyQueueTail + 1u) % KEY_QUEUE_SIZE;
+  return true;
+}
+
+void a8input_setMenuMode(bool on) {
+  menuMode = on;
+  if (on) releaseAll();
+}
+
+void a8input_requestQuit(void) {
+  quitCount++;
+  A8WINDOW_WORDS(A8WINDOW_QUIT_OFFSET)[0] = quitCount;
 }
 
 void a8input_init(void) {

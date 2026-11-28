@@ -29,7 +29,7 @@
  *   F5                         RESET (warm start)
  *   F6                         power off and on (cold start); with F3 held
  *                              the XL starts without BASIC
- *   F10                        back to the desktop
+ *   F10                        the file menu (a8menu.h)
  *   joystick                   Atari joystick 1
  */
 
@@ -39,9 +39,28 @@
 // ST -> RP: key and joystick state, 16 bytes. Mirrored in userfw.s.
 #define A8INPUT_CMD 0x6401
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// A key press for the menu: the ST scancode, and whether SHIFT was down.
+typedef struct {
+  uint8_t scancode;
+  bool shift;
+} A8InputKey;
+
+// Core 0: the next queued key press. False when there is none.
+bool a8input_nextKey(A8InputKey *key);
+
+// Core 0: while on, the Atari sees no keys and no joystick.
+void a8input_setMenuMode(bool on);
+
+// Core 0: make the viewer on the ST return to the desktop (it watches the
+// quit counter in the window).
+void a8input_requestQuit(void);
 
 // Core 0: register the command handler and publish the quit counter. Call
 // after chandler_init().

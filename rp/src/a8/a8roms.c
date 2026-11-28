@@ -8,6 +8,10 @@
  * $FFFF at 0 (OS-B's 10 KB at its end, $FF before), BASIC at 16 KB, then a
  * descriptor sector. The descriptor is written last, so ROMs whose write
  * did not finish are never used.
+ *
+ * The OS gets the SIO trap: the JMP at SIOV ($E459) becomes ESC $00, which
+ * also returns (opcode $D2, see a8sio.h). The XL OS checks a checksum over
+ * that part of the ROM at power-on, so it is corrected to match.
  */
 
 #include "a8roms.h"
@@ -15,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "a8sio.h"
 #include "ff.h"
 #include "hardware/flash.h"
 #include "hardware/sync.h"
@@ -78,6 +83,36 @@ static bool readPart(FIL *file, uint32_t skip, uint8_t *dest, uint32_t size) {
          f_read(file, dest, size, &got) == FR_OK && got == size;
 }
 
+// The XL OS's checksum of $E000-$FFF7 and $FFFA-$FFFF, which it keeps at
+// $FFF8 and checks at power-on: a mismatch sends it into the self-test.
+static uint16_t upperChecksum(const uint8_t *os16k) {
+  uint32_t sum = 0;
+  for (uint32_t a = 0xE000; a <= 0xFFFF; a++) {
+    if (a == 0xFFF8 || a == 0xFFF9) continue;
+    sum += os16k[a - 0xC000];
+  }
+  return (uint16_t)sum;
+}
+
+// Put the SIO trap over the JMP at SIOV, and keep the checksum right if it
+// was right before. False if the OS has no JMP there.
+static bool patchSiov(uint8_t *os16k) {
+  uint8_t *siov = os16k + (A8SIO_SIOV - 0xC000);
+  if (siov[0] != 0x4C) return false;
+  uint8_t *stored = os16k + (0xFFF8 - 0xC000);
+  bool checksumRight =
+      upperChecksum(os16k) == (uint16_t)(stored[0] | (stored[1] << 8));
+  siov[0] = 0xD2;  // ESC, then RTS
+  siov[1] = A8SIO_ESC_SIOV;
+  siov[2] = 0x60;  // RTS (not reached)
+  if (checksumRight) {
+    uint16_t sum = upperChecksum(os16k);
+    stored[0] = (uint8_t)sum;
+    stored[1] = (uint8_t)(sum >> 8);
+  }
+  return true;
+}
+
 static void setStatus(int machine, bool basic) {
   snprintf(statusText, sizeof(statusText), "%s%s",
            machine == A8MACHINE_XL ? "800XL" : "800 (OS-B)",
@@ -139,6 +174,10 @@ bool a8roms_load(uint8_t *scratch, size_t scratchSize, A8MachineRoms *roms) {
   f_close(&file);
   if (!ok) {
     snprintf(statusText, sizeof(statusText), "bad %.24s", name);
+    return false;
+  }
+  if (!patchSiov(scratch)) {
+    snprintf(statusText, sizeof(statusText), "OS not supported (SIOV)");
     return false;
   }
   if (openFirst(basicNames, NAMES(basicNames), &file, &name, &size)) {

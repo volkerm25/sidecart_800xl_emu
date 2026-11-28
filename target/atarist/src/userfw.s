@@ -35,8 +35,8 @@
 ; state changed, the main loop sends all of it, 16 bytes, as A8INPUT_CMD;
 ; the RP maps it onto the Atari (rp/src/a8/a8input.h has the layout).
 ;
-; Leaving: the RP counts requests to leave (F10 for now) in the cartridge
-; window, and the viewer leaves when the count differs from the one it saw
+; Leaving: the RP counts requests to leave (Q in its file menu) in the
+; cartridge window, and the viewer leaves when the count differs from the one it saw
 ; at its start.
 ;
 ; SELECT restarts the RP, which takes the cartridge away for a moment and

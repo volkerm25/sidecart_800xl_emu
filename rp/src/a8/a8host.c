@@ -14,7 +14,9 @@
 
 #include "a8core.h"
 #include "a8machine.h"
+#include "a8media.h"
 #include "a8roms.h"
+#include "a8sio.h"
 #include "a8video.h"
 #include "a8window.h"
 #include "antic.h"
@@ -97,6 +99,18 @@ void __not_in_flash_func(emu_DrawVsync)(void) {
 // Host
 // ---------------------------------------------------------------------------
 
+// Requests from core 0, taken by core 1 between two frames.
+static volatile bool pauseRequested = false;
+static volatile bool pausedNow = false;
+#define BOOT_NONE 0
+#define BOOT_WITH_BASIC 1
+#define BOOT_WITHOUT_BASIC 2
+static volatile int bootRequested = BOOT_NONE;
+
+// OPTION held this long after a cold start without BASIC: the XL OS reads
+// it early in its power-on code.
+#define OPTION_HOLD_FRAMES 100
+
 static void core1Main(void) {
   a8machine_init(&roms);
   windowStartUs = time_us_32();
@@ -105,7 +119,39 @@ static void core1Main(void) {
   hostRunning = true;
   while (true) {
     a8machine_frame();
+    if (pauseRequested) {
+      pausedNow = true;
+      while (pauseRequested) {
+        tight_loop_contents();
+      }
+      pausedNow = false;
+      // Start pacing afresh instead of racing to catch up.
+      nextFrameUs = time_us_32();
+      frameStartUs = nextFrameUs;
+    }
+    int boot = bootRequested;
+    if (boot != BOOT_NONE) {
+      bootRequested = BOOT_NONE;
+      a8sio_reset();
+      a8machine_holdOption(boot == BOOT_WITHOUT_BASIC ? OPTION_HOLD_FRAMES : 0);
+      a8machine_coldStart();
+    }
   }
+}
+
+void a8host_setPaused(bool paused) {
+  pauseRequested = paused;
+  if (!paused || !hostRunning) return;
+  // Wait (briefly) until core 1 has stopped between two frames. It may be
+  // waiting for a read from the drive meanwhile, which this serves.
+  absolute_time_t until = make_timeout_time_ms(100);
+  while (!pausedNow && absolute_time_diff_us(get_absolute_time(), until) > 0) {
+    a8media_poll();
+  }
+}
+
+void a8host_boot(bool withBasic) {
+  bootRequested = withBasic ? BOOT_WITH_BASIC : BOOT_WITHOUT_BASIC;
 }
 
 bool a8host_start(void) {
@@ -113,6 +159,7 @@ bool a8host_start(void) {
   // through.
   if (!a8roms_load(a8machine_ram, sizeof(a8machine_ram), &roms)) return false;
   a8video_init();
+  a8video_setFont(roms.os16k + 0x2000);  // the character set at $E000
   multicore_launch_core1(core1Main);
   a8video_startConverter();
   return true;

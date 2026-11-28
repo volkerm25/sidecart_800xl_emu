@@ -86,3 +86,4 @@ __pycache__/
 /tools/host/a8test
 /tools/host/a8test-xl
 *.ppm
+/tools/host/build/

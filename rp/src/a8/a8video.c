@@ -58,6 +58,11 @@ static uint8_t slotPixels[A8VIDEO_SLOTS][LINE_PIXELS];
 static volatile bool slotBusy[A8VIDEO_SLOTS];
 static unsigned nextSlot;  // core 1 only
 
+// Text drawn over the picture (a8video_setText) covers the top textLines
+// lines; the converter leaves them alone. The font is the OS ROM's.
+static volatile int textLines;
+static const uint8_t *font;
+
 // 8-bit channel to 3 bits, rounded.
 static unsigned to3(unsigned channel) { return (channel * 7u + 127u) / 255u; }
 
@@ -208,6 +213,7 @@ void a8video_init(void) {
 }
 
 static void __not_in_flash_func(convertLine)(int line, const uint8_t *pixels) {
+  if (line < textLines) return;
   volatile uint16_t *dst =
       A8WINDOW_WORDS(A8WINDOW_SCREEN_OFFSET + line * A8WINDOW_LINE_BYTES);
   uint16_t changed = 0;
@@ -239,6 +245,62 @@ static void __not_in_flash_func(convertLine)(int line, const uint8_t *pixels) {
   if (changed) {
     A8WINDOW_WORDS(A8WINDOW_STAMPS_OFFSET)[line] = renderingFrame;
   }
+}
+
+void a8video_setFont(const uint8_t *osFont) { font = osFont; }
+
+// ASCII to an Atari internal character code; anything else is a space.
+static uint8_t internalCode(char c) {
+  uint8_t u = (uint8_t)c;
+  if (u >= 0x20 && u < 0x60) return (uint8_t)(u - 0x20);
+  if (u >= 0x60 && u < 0x80) return u;
+  return 0;
+}
+
+// The menu's colours: ST colour 1 (text) on colour 0.
+#define TEXT_BACKGROUND 0x0136  // dark blue
+#define TEXT_FOREGROUND 0x0777  // white
+
+void a8video_setText(const char *const rows[], int count, int invertRow) {
+  if (rows == NULL || count <= 0 || font == NULL) {
+    // The converter redraws the lines, and stamps them since they differ;
+    // the next frame's palette replaces the text colours.
+    textLines = 0;
+    return;
+  }
+  if (count > A8WINDOW_LINES / 8) count = A8WINDOW_LINES / 8;
+  textLines = count * 8;
+  volatile uint16_t *stamps = A8WINDOW_WORDS(A8WINDOW_STAMPS_OFFSET);
+  volatile uint16_t *palette = A8WINDOW_WORDS(A8WINDOW_PALETTE_OFFSET);
+  uint32_t irq = save_and_disable_interrupts();
+  palette[0] = TEXT_BACKGROUND;
+  palette[1] = TEXT_FOREGROUND;
+  for (int row = 0; row < count; row++) {
+    const char *text = rows[row] ? rows[row] : "";
+    size_t len = strlen(text);
+    uint8_t invert = (row == invertRow) ? 0xFF : 0x00;
+    for (int y = 0; y < 8; y++) {
+      int line = row * 8 + y;
+      volatile uint16_t *dst =
+          A8WINDOW_WORDS(A8WINDOW_SCREEN_OFFSET + line * A8WINDOW_LINE_BYTES);
+      for (int group = 0; group < 20; group++) {
+        // Two characters per 16-pixel group, in ST colour 1 on colour 0.
+        size_t left = (size_t)(2 * group);
+        uint8_t leftBits =
+            font[internalCode(left < len ? text[left] : ' ') * 8 + y] ^ invert;
+        uint8_t rightBits =
+            font[internalCode(left + 1 < len ? text[left + 1] : ' ') * 8 + y] ^
+            invert;
+        dst[0] = (uint16_t)((leftBits << 8) | rightBits);
+        dst[1] = 0;
+        dst[2] = 0;
+        dst[3] = 0;
+        dst += 4;
+      }
+      stamps[line] = renderingFrame;
+    }
+  }
+  restore_interrupts(irq);
 }
 
 static void __not_in_flash_func(frameEnd)(uint8_t background) {
