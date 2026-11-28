@@ -19,9 +19,9 @@ PICO_TOOLCHAIN_PATH ?= $(HOME)/opt/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-e
 DEV_UF2 = dist/$(DEV_UUID)-$(VERSION).uf2
 # Optional system clock / core voltage override, e.g.
 #   make deploy RP_CLOCK_KHZ=250000 RP_VOLTAGE=VREG_VOLTAGE_1_15
-# A8_ROMS_IN_RAM=1 serves the OS ROM and BASIC from RAM instead of flash.
-# Phase 0 starts at the C64 emulator's 250 MHz / 1.15 V; the Atari's
-# need is still to be measured.
+# A8_ROMS_IN_RAM=1 serves the OS ROM and BASIC from RAM instead of flash
+# (measured no faster). At 250 MHz / 1.15 V the Atari runs its 49.8 frames
+# a second with core 1 about half busy.
 RP_CLOCK_KHZ ?= 250000
 RP_VOLTAGE ?= VREG_VOLTAGE_1_15
 export RP_CLOCK_KHZ RP_VOLTAGE A8_ROMS_IN_RAM

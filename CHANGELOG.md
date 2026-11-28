@@ -1,5 +1,60 @@
 # Changelog
 
+## v0.1.0 (2026-11-28) - release
+
+The first release of the Atari 800XL emulator. The RP2040 runs an Atari
+800XL (PAL, 64 KB), built on the Atari 8-bit core of MCUME (pico800); the
+Atari ST shows its picture, plays its sound on the YM2149 and supplies
+keyboard and joystick. Disks, programs and cartridges come from the
+`/atari8` folder on the SD card, the Atari's ROMs from `/atari8/roms`.
+
+### The 800XL on the ST
+
+- **Picture.** The Atari's 192 display lines and four above and below go
+  to the ST's low resolution. Each frame keeps the background colour and
+  the 15 most used colours; the others show as the nearest of them.
+- **Sound.** POKEY's registers are turned into YM2149 registers once a
+  frame: exact pitch for every clock and for joined channels, the three
+  loudest voices, the 4-bit polynomial as a tone, the others as noise.
+- **Keyboard.** Keys map by the labels of a German ST keyboard. Undo is
+  BREAK, Help is HELP, F1-F3 are START, SELECT and OPTION, F4 is the
+  Atari key, F5 is RESET, F6 powers the Atari off and on.
+- **Joystick.** The ST's joystick port is the Atari's joystick 1.
+- **The XL's memory control** (PORTB): OS, BASIC and self-test ROMs on
+  and off. Without the XL OS the app runs an Atari 800 with OS-B.
+
+### Disks, programs and cartridges
+
+- **Drive 1** reads ATR images (single, enhanced and double density)
+  through the operating system's disk calls; writes fail as on a
+  write-protected disk.
+- **XEX programs** load from a virtual disk, with their INIT and RUN
+  addresses.
+- **CAR and ROM cartridges**, standard, XEGS, MegaCart, AtariMax,
+  Williams, Express, Diamond, SpartaDOS X, Phoenix, Blizzard, Turbosoft
+  and SIC! types, up to 1 MB as long as their contents fit in about
+  850 KB: empty and repeated banks take no room. The cartridge is written
+  to flash when it is inserted; the same file is not written again.
+- **F10 menu** over the Atari picture: the files sorted by name. RETURN
+  boots without BASIC, SPACE with BASIC, D puts a disk into drive 1
+  without a restart (for games on several disks), E empties the drive
+  and takes the cartridge out at the next restart, R restarts, Q returns
+  to the desktop.
+
+### Setup menu
+
+- `[F]irmware` before the ST has said hello since the cartridge
+  restarted resets the ST and starts the Atari after its boot.
+
+### Diagnosis
+
+- Keypad `(` shows an overlay with the CPU, ANTIC, POKEY and drive
+  state; keypad `)` writes the state and the RAM to `/atari8/a8dump.bin`.
+- `[A]tari status` in the setup menu: speed, CPU state and the text
+  screen.
+- `tools/host/build.sh` builds the emulator for a Linux PC, to run a
+  disk, program or cartridge without the hardware.
+
 ## v1.3.0 (2026-09-29) - release
 
 A reliability release. The command path between the ST and the RP now

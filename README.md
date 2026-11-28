@@ -1,35 +1,187 @@
-# SidecarTridge Multi-device Microfirmware App template
+# Atari 800XL Emulator for the SidecarTridge Multi-device
 
-This is the template to create a Microfirmware app for the SidecarTridge Multidevice-app for Atari ST computers.
+Play Atari 8-bit games on your Atari ST. This microfirmware app turns the
+[SidecarTridge Multi-device](https://docs.sidecartridge.com/sidecartridge-multidevice/)
+into an Atari 800XL: the cartridge's RP2040 runs the 800XL, and the Atari
+ST shows its picture, plays its sound on the YM2149 and lends it keyboard
+and joystick. Disks, programs and cartridges come from the cartridge's SD
+card.
 
-# ⚠️ ATTENTION! READ THIS FIRST
+The project is young (see [CHANGELOG.md](CHANGELOG.md)). Many games run,
+but not all; the [limits](#what-does-not-work-yet) below say why.
 
-The process for creating a microfirmware app from this template is now documented in the official [SidecarTridge Multi-device documentation](https://docs.sidecartridge.com/sidecartridge-multidevice/programming/). To avoid inconsistencies and outdated information, we've centralized the instructions there. Please refer to the official documentation for the latest guidance.
+## What you need
 
-## Shared 64 KB region layout
+- A SidecarTridge Multi-device with the Booster firmware and an SD card.
+- An Atari ST, STE, Mega ST or Mega STE with a **colour monitor**. The
+  Atari picture uses the ST's low resolution (320 × 200, 16 colours). The
+  app uses only what a plain ST has, so no STE features are needed.
+- A joystick in the ST's joystick port (port 1, not the mouse port).
+- The **Atari ROMs**: the 800XL operating system (16 KB, `atarixl.rom`)
+  and, if you want BASIC, Atari BASIC (8 KB, `ataribas.rom`). They are
+  Atari's and not part of this app. Take them from your own machine or
+  from an installation of an Atari emulator. The XL OS revision 2 and
+  BASIC revision C are the ones tested. Without the XL OS, the Atari 800
+  OS-B (10 KB, `atariosb.rom`) runs an Atari 800 with 48 KB instead.
 
-The template now ships with a single source-of-truth layout for the 64 KB shared region (m68k `$FA0000`–`$FAFFFF`, mirrored at RP `0x20030000`):
+## Installation
 
-- The cartridge image (m68k header + code) lives in the first **8 KB** (`$FA0000`–`$FA1FFF`). `target/atarist/build.sh` enforces this with a hard size check on `BOOT.BIN`.
-- A small fixed-offset metadata block (`CMD_MAGIC_SENTINEL`, `RANDOM_TOKEN`, `RANDOM_TOKEN_SEED`, 60 × 4-byte indexed shared variables) sits at `$FA2000`.
-- The **APP_FREE** arena (~48 KB at `$FA2300`) is the contiguous space your app should use for its own buffers.
-- The **framebuffer** (8000 B for 320×200 monochrome) sits at the very top of the region (`$FAE0C0`), so an overrun walks off the end of the 64 KB window instead of corrupting the metadata block.
+The app is not in the Booster's app store yet; install it by hand:
 
-Both sides derive every offset symbolically from the constants in `rp/src/include/chandler.h` (RP-side) and `target/atarist/src/main.s` (m68k side). Apps must never hard-code an address inside the region — always reference the named offset/symbol so the layout stays the single source of truth.
+1. Download the release from
+   [GitHub](https://github.com/volkerm25/sidecart_800xl_emu/releases):
+   `13a10429-2939-457a-a284-c996cfc519c5-<version>.uf2`
+   and `13a10429-2939-457a-a284-c996cfc519c5.json`.
+2. Copy both to the `/apps` folder of the SD card. Name the `.uf2` file
+   without the version: `13a10429-2939-457a-a284-c996cfc519c5.uf2`.
+3. Create the folder `/atari8/roms` and copy the ROM files into it.
+   These names work too: `xlos.rom`, `os-xl.rom` (OS), `basic.rom`,
+   `basicc.rom` (BASIC), `osb.rom`, `os-b.rom` (OS-B).
+4. Put the SD card back, open the Booster (its web page or its menu on the
+   ST) and launch **Atari 800XL Emulator**.
 
-See `programming.md` for the full table and the budget rules.
+At its first start the app copies the ROMs to the cartridge's flash. After
+that the Atari runs even without them on the card.
 
-## User firmware module
+## The SD card
 
-The cartridge image is split via `target/atarist/src/userfw.ld` into two sections:
+```
+/apps/                      the app (see Installation)
+/atari8/                    disks, programs and cartridges
+/atari8/Some Game.atr
+/atari8/Another Game.xex
+/atari8/A Cartridge.car
+/atari8/roms/atarixl.rom    the Atari ROMs
+/atari8/roms/ataribas.rom
+```
 
-- `main.s` at offset `0x0000` (`$FA0000`, 2 KB) — boot, dispatch, terminal.
-- `userfw.s` at offset `0x0800` (`$FA0800`, 6 KB) — your app-specific m68k code.
+- **Disks:** ATR images in single, enhanced and double density. They are
+  read only: a program that writes to its disk gets the answer of a
+  write-protected disk.
+- **Programs:** XEX files (also `.com` and `.exe`), loaded as from a
+  DOS disk.
+- **Cartridges:** CAR files of these types (the numbers of the CAR
+  header): 1 and 2 (standard 8 and 16 KB), 8 and 22 (Williams), 9
+  (Express), 10 (Diamond), 11 (SpartaDOS X 64 KB), 12-14 and 23-25
+  (XEGS), 26-32 (MegaCart), 33-38 (switchable XEGS), 39 (Phoenix), 40
+  (Blizzard), 41 and 42 (AtariMax 128 KB and 1 MB), 50 and 51
+  (Turbosoft), 54-56 (SIC!). ROM files without a header must be 8 or
+  16 KB. Cartridges up to 1 MB load if their contents fit in about
+  850 KB: empty and repeated banks take no room, and most 1 MB
+  cartridges are largely empty. The menu says how much is free when one
+  is too large.
 
-`main.s` exposes the user firmware as `USERFW equ (ROM4_ADDR + $800)`. When the RP-side terminal command `f` (`[F]irmware`) is selected, the RP writes `CMD_START = 4` to the cartridge sentinel; the m68k's vsync-polled `check_commands` dispatches to `rom_function`, which `jmp`s to `USERFW`. The default `userfw.s` ships with a Cconws demo that prints `Example firmware load...` to the screen — replace the body with your own logic.
+## Using it
 
-Adding more modules follows the same `gemdrive.ld`-style pattern used by `md-drives-emulator`: place each new `.text` section in `userfw.ld`, mirror the offset with an `equ` in `main.s`, and add the `.o` target to `target/atarist/Makefile`.
+### The setup menu
 
-## License
+When the ST boots with the cartridge, it shows the app's setup menu:
 
-The source code of the project is licensed under the GNU General Public License v3.0. The full license is accessible in the [LICENSE](LICENSE) file. 
+| Key | |
+|---|---|
+| **F** | Start the Atari on the ST |
+| **A** | Atari status (speed, CPU, drive) |
+| **S** | Settings |
+| **E** | Leave to the GEM desktop |
+| **X** | Back to the Booster |
+
+The line `Atari ROMs` says which ROMs were found ("800XL, BASIC") or what
+is missing. A short press on the cartridge's SELECT button restarts the
+app, for instance after you have copied files to the card.
+
+### Playing
+
+Press **F**: the 800XL starts on the ST with BASIC's `READY`. Press
+**F10** for the file menu, which lists the disks, programs and cartridges
+in `/atari8` by name:
+
+| Key | |
+|---|---|
+| Cursor up / down | Choose |
+| Cursor left / right | Page |
+| **Return** | Boot the disk or program without BASIC (what games want) |
+| **Space** | Boot it with BASIC |
+| **Return** or **Space** on a cartridge | Insert the cartridge and restart |
+| **D** | Put a disk into drive 1 without a restart (the next disk of a game) |
+| **E** | Empty drive 1, and take the cartridge out at the next restart |
+| **R** | Restart the Atari (with BASIC) |
+| **Q** | Leave the Atari and return to the desktop |
+| **F10** or **Esc** | Close the menu |
+
+The Atari pauses while the menu is open. Booting a disk or program takes
+the cartridge out; a cartridge keeps the disk in drive 1. Inserting a
+cartridge takes a few seconds the first time (it is written to flash); the
+same file is quick after that.
+
+### Keyboard
+
+Keys map to the Atari by the labels of a German ST keyboard: the ST's
+`Shift`+`8` types `(`, as printed on the key. The Atari keys the ST lacks:
+
+| ST | Atari |
+|---|---|
+| Ü, Ö, Ä | `@` (Shift: `\`), `[`, `]` |
+| Undo | BREAK |
+| Help | HELP |
+| CapsLock | CAPS |
+| Insert, Delete, Clr/Home | INSERT, DELETE, CLEAR |
+| F1, F2, F3 | START, SELECT, OPTION |
+| F4 | the Atari key (inverse video) |
+| F5 | RESET |
+| F6 | power off and on; hold F3 with it to start the XL without BASIC |
+| F10 | the file menu |
+
+### Joystick
+
+The ST's joystick is the Atari's joystick 1. A mouse click also counts as
+fire.
+
+## What does not work yet
+
+- **Custom disk loaders.** Drive 1 answers the operating system's disk
+  calls. Programs that talk to the drive through POKEY's serial port
+  themselves do not load.
+- **Saving.** Disks are read only, so games cannot store high scores or
+  save games on disk.
+- **The picture** has 16 colours at a time (the ST's limit) instead of up
+  to 128: each frame keeps the background and the 15 most used colours,
+  and the others show as the nearest of them. Colour changes in the
+  middle of the screen (display list interrupts) can make that visible.
+- **The sound** is POKEY played on the YM2149: three of the four voices
+  (the loudest), with tones and noise, but no high-pass filters, no
+  sampled sound (speech, digitised drums) and no key click.
+- Player graphics that a program keeps in ROM show as the RAM under it.
+- An 800XL with 64 KB: no 130XE memory. PAL only.
+
+## When something goes wrong
+
+- **"Atari ROMs: no OS …" or "bad …"** in the setup menu: check the folder
+  `/atari8/roms` and the file sizes (16 KB, 8 KB), then press SELECT.
+- **A game hangs:** press the keypad key **`)`**. The app writes the
+  Atari's state to `/atari8/a8dump.bin`; attach that file and the game's
+  name to a bug report. The keypad key **`(`** shows a status overlay.
+
+## For developers
+
+The app is built on the
+[SidecarTridge microfirmware template](https://docs.sidecartridge.com/sidecartridge-multidevice/programming/).
+`make release` builds the release (`dist/`), `make deploy` a release build
+with the development UUID for a Booster in development mode.
+`tools/host/build.sh` builds the same emulator core for a Linux PC
+(`tools/host/a8test-xl`), to run a disk, program or cartridge without
+the hardware. [AGENTS.md](AGENTS.md) describes the build host,
+[programming.md](programming.md) the memory shared between the ST and the
+cartridge, and [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) (German) the
+emulator's design and what was measured on the hardware.
+
+## Credits and licence
+
+The Atari emulation is the pico800 core of
+[MCUME](https://github.com/Jean-MarcHarvengt/MCUME) by Jean-Marc Harvengt,
+derived from [Atari800](https://atari800.github.io/); it is included
+unchanged as a submodule, with one fix applied at build time. The
+cartridge banking follows Atari800. The firmware framework is
+SidecarTridge's microfirmware template.
+
+The source code is licensed under the GNU General Public License v3.0;
+see [LICENSE](LICENSE). Atari's ROMs are not included.
