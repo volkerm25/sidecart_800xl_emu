@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes two small Atari test files, to check the XEX loader and the SIO
-trap without anybody's software: test.xex and test.atr in the directory
-given (default: the current one).
+"""Writes small Atari test files, to check the XEX loader, the SIO trap and
+the sound without anybody's software: test.xex, test.atr and sound.xex in
+the directory given (default: the current one).
 
 test.xex  an INIT segment at $0600 turns the border red (COLOR4), the main
           program at $2000 writes "XEX OK" to the top of the screen and
@@ -9,6 +9,9 @@ test.xex  an INIT segment at $0600 turns the border red (COLOR4), the main
 test.atr  a single-density disk (720 sectors) that boots three sectors at
           $0700: the boot code points DOSVEC at the main program in sector
           2, which writes "ATR OK" and turns the background blue.
+sound.xex an INIT segment plays an A major chord on POKEY channels 1-3
+          (440, 554 and 659 Hz, pure tones, volumes 8, 6, 4); the main
+          program writes "SOUND OK" on purple.
 """
 
 import os
@@ -58,6 +61,23 @@ def make_xex():
     return out
 
 
+def make_sound_xex():
+    init = bytearray([0xA9, 0x00, 0x8D, 0x08, 0xD2,  # AUDCTL = 0 (64 kHz)
+                      0xA9, 0x03, 0x8D, 0x0F, 0xD2])  # SKCTL = 3
+    # AUDF = 63337 / (2 * f) - 1 at 64 kHz.
+    for reg, value in ((0x00, 0x47), (0x01, 0xA8),   # 440 Hz, volume 8
+                       (0x02, 0x38), (0x03, 0xA6),   # 554 Hz, volume 6
+                       (0x04, 0x2F), (0x05, 0xA4),   # 659 Hz, volume 4
+                       (0x07, 0x00)):                # channel 4 off
+        init += bytes([0xA9, value, 0x8D, reg, 0xD2])
+    init += b"\x60"
+    out = b"\xff\xff" + segment(0x0600, bytes(init))
+    out += segment(0x02E2, bytes([0x00, 0x06]))       # INITAD = $0600
+    out += segment(0x2000, writer(0x2000, "SOUND OK", 0x54))
+    out += segment(0x02E0, bytes([0x00, 0x20]))       # RUNAD = $2000
+    return out
+
+
 def make_atr():
     main = 0x0780
     boot = bytes([0x00, 0x03, 0x00, 0x07, 0x0F, 0x07,
@@ -80,7 +100,9 @@ def main():
         f.write(make_xex())
     with open(os.path.join(folder, "test.atr"), "wb") as f:
         f.write(make_atr())
-    print("Wrote test.xex and test.atr to", folder)
+    with open(os.path.join(folder, "sound.xex"), "wb") as f:
+        f.write(make_sound_xex())
+    print("Wrote test.xex, test.atr and sound.xex to", folder)
 
 
 if __name__ == "__main__":

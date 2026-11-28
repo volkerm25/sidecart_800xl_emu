@@ -126,6 +126,26 @@ Umgesetzt (`a8sio.c`, `a8media.c`, `a8menu.c`):
 Gemessen (Gerät): `test.xex`/`test.atr` laufen, Gremlins und Midway laufen. Guild of
 Thieves bootet und fragt nach Disk 2; mit D (ATR in D1 einlegen ohne Neustart) läuft es weiter.
 
+### Phase 5 – Ton (2026-11-28)
+
+Umgesetzt (`a8sound.c`): einmal pro Atari-Frame werden POKEYs `AUDF`/`AUDC`/`AUDCTL`
+gelesen (pico800 baut ohne `SOUND`, `POKEYSND_Update` ist dort ein leeres Makro) und als
+YM2149-Register 0–11 ins Fenster geschrieben; der ST schreibt sie bei jedem VBL.
+- Teiler d: (AUDF+1)·28 bei 64 kHz, ·114 bei 15 kHz, AUDF+4 bei 1,79 MHz; 16-Bit-Paare
+  AUDF(lo)+256·AUDF(hi), +7 bei 1,79 MHz. YM-Periode = d·250000/1773447 (16.16-Faktor 9239).
+- Verzerrung: Bit 5 → Ton; `$C0` (4-Bit-Poly) → Ton 7,5× tiefer; `$80` → Rauschen
+  (Periode/2); `$00`/`$40` → langsameres Rauschen. Volume-only (Samples) und Hochpass
+  fehlen; der XL-Tastenklick (GTIA CONSOL) auch.
+- Die drei lautesten Kanäle spielen und behalten ihren YM-Kanal; Lautstärke linear →
+  YM logarithmisch (15 + 2·log2(v/15)). Bei Pause (Menü, Dump) Stille.
+
+Diagnose wie beim C64: Keypad `(` Overlay (CPU, ANTIC, POKEY, D1) über dem laufenden Bild
+(`a8video_setOverlay`, Bildpalette bleibt), Keypad `)` Dump nach `/atari8/a8dump.bin`
+(256 Byte Kopf, dann 64 KB RAM).
+
+Gemessen (Gerät): `sound.xex`-Akkord, Gremlins, Midway und BASIC-`SOUND` klingen gut;
+49,8 fps, 47 % Last. `.data` endet bei `0x20003C40`.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,

@@ -61,6 +61,10 @@ void a8video_setFont(const uint8_t *osFont);
 // meanwhile puts its own palette back.
 void a8video_setText(const char *const rows[], int count, int invertRow);
 
+// Core 0: the same over a running Atari, in the picture's ST colours 0 and 1
+// (the palette stays the picture's), or with NULL remove it.
+void a8video_setOverlay(const char *const rows[], int count);
+
 // Core 1: the frame is complete; background is COLBK. Core 0 publishes the
 // frame with its palette and picks the palette for the next one, after
 // converting the frame's lines.

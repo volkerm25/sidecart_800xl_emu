@@ -10,6 +10,10 @@
  * BASIC, D puts an ATR disk into drive 1 without a restart (the next disk
  * of a game), E empties the drive, R restarts the Atari (with BASIC), Q returns
  * the ST to the desktop, F10 or Esc closes the menu.
+ *
+ * Outside the menu, for diagnosis: keypad ( shows or hides a few lines of
+ * the Atari's state over the picture (CPU, ANTIC, POKEY, drive), keypad )
+ * writes the state and the RAM to A8_FOLDER/a8dump.bin (a8host_writeDump).
  */
 
 #ifndef A8MENU_H
@@ -21,8 +25,8 @@
 extern "C" {
 #endif
 
-// Core 0: handle the queued key presses (F10 opens the menu). Call from the
-// main loop.
+// Core 0: handle the queued key presses (F10 opens the menu) and redraw
+// the diagnostic overlay. Call from the main loop.
 void a8menu_poll(void);
 
 // Whether the menu is open.

@@ -261,7 +261,8 @@ static uint8_t internalCode(char c) {
 #define TEXT_BACKGROUND 0x0136  // dark blue
 #define TEXT_FOREGROUND 0x0777  // white
 
-void a8video_setText(const char *const rows[], int count, int invertRow) {
+static void drawText(const char *const rows[], int count, int invertRow,
+                     bool menuColours) {
   if (rows == NULL || count <= 0 || font == NULL) {
     // The converter redraws the lines, and stamps them since they differ;
     // the next frame's palette replaces the text colours.
@@ -273,8 +274,10 @@ void a8video_setText(const char *const rows[], int count, int invertRow) {
   volatile uint16_t *stamps = A8WINDOW_WORDS(A8WINDOW_STAMPS_OFFSET);
   volatile uint16_t *palette = A8WINDOW_WORDS(A8WINDOW_PALETTE_OFFSET);
   uint32_t irq = save_and_disable_interrupts();
-  palette[0] = TEXT_BACKGROUND;
-  palette[1] = TEXT_FOREGROUND;
+  if (menuColours) {
+    palette[0] = TEXT_BACKGROUND;
+    palette[1] = TEXT_FOREGROUND;
+  }
   for (int row = 0; row < count; row++) {
     const char *text = rows[row] ? rows[row] : "";
     size_t len = strlen(text);
@@ -301,6 +304,14 @@ void a8video_setText(const char *const rows[], int count, int invertRow) {
     }
   }
   restore_interrupts(irq);
+}
+
+void a8video_setText(const char *const rows[], int count, int invertRow) {
+  drawText(rows, count, invertRow, true);
+}
+
+void a8video_setOverlay(const char *const rows[], int count) {
+  drawText(rows, count, -1, false);
 }
 
 static void __not_in_flash_func(frameEnd)(uint8_t background) {

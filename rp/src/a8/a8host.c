@@ -17,10 +17,12 @@
 #include "a8media.h"
 #include "a8roms.h"
 #include "a8sio.h"
+#include "a8sound.h"
 #include "a8video.h"
 #include "a8window.h"
 #include "antic.h"
 #include "cpu.h"
+#include "ff.h"
 #include "gtia.h"
 #include "hardware/irq.h"
 #include "pico/multicore.h"
@@ -67,6 +69,7 @@ void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
 // starts afresh instead of racing to catch up.
 void __not_in_flash_func(emu_DrawVsync)(void) {
   a8video_frameEnd(GTIA_COLBK);
+  a8sound_frame();
   uint32_t now = time_us_32();
   uint32_t busy = now - frameStartUs;
   busyUs += busy;
@@ -148,6 +151,7 @@ void a8host_setPaused(bool paused) {
   while (!pausedNow && absolute_time_diff_us(get_absolute_time(), until) > 0) {
     a8media_poll();
   }
+  a8sound_silence();
 }
 
 void a8host_boot(bool withBasic) {
@@ -197,6 +201,88 @@ void a8host_getStats(A8HostStats *stats) {
   stats->portb = a8machine_portb();
   stats->nmien = ANTIC_NMIEN;
   stats->irqen = POKEY_IRQEN;
+  stats->dmactl = ANTIC_DMACTL;
+  stats->dlist = ANTIC_dlist;
+  stats->ypos = (uint16_t)ANTIC_ypos;
+  for (int i = 0; i < 4; i++) {
+    stats->audf[i] = POKEY_AUDF[i];
+    stats->audc[i] = POKEY_AUDC[i];
+  }
+  stats->audctl = POKEY_AUDCTL[0];
+}
+
+// Dump layout, little endian:
+//   0   "A8DUMP01"
+//   8   PC (2), A, X, Y, S, P, PORTB
+//   16  machine (A8MACHINE_*), core 1 paused (1) or not (0)
+//   20  frames (4)
+//   24  ANTIC DMACTL, CHACTL, DLIST (2), HSCROL, VSCROL, PMBASE, CHBASE,
+//       NMIEN, NMIST, scan line (2)
+//   36  GTIA COLPM0-3, COLPF0-3, COLBK, PRIOR, GRACTL
+//   48  POKEY AUDF1-4, AUDC1-4, AUDCTL, IRQEN, IRQST, SKCTL, SKSTAT, KBCODE
+//   64  drive 1: sector reads (4), XEX segments (4)
+//   256 the 64 KB of RAM (also what lies under the ROMs)
+#define DUMP_HEADER_SIZE 256
+
+bool a8host_writeDump(const char *path) {
+  uint8_t header[DUMP_HEADER_SIZE];
+  memset(header, 0, sizeof(header));
+  a8host_setPaused(true);
+  memcpy(header, "A8DUMP01", 8);
+  uint16_t pc = CPU_regPC;
+  header[8] = (uint8_t)pc;
+  header[9] = (uint8_t)(pc >> 8);
+  header[10] = CPU_regA;
+  header[11] = CPU_regX;
+  header[12] = CPU_regY;
+  header[13] = CPU_regS;
+  header[14] = CPU_regP;
+  header[15] = a8machine_portb();
+  header[16] = (uint8_t)roms.machine;
+  header[17] = pausedNow ? 1 : 0;
+  uint32_t frames = frameCount;
+  memcpy(&header[20], &frames, 4);
+  const uint8_t antic[] = {ANTIC_DMACTL,
+                           ANTIC_CHACTL,
+                           (uint8_t)ANTIC_dlist,
+                           (uint8_t)(ANTIC_dlist >> 8),
+                           ANTIC_HSCROL,
+                           ANTIC_VSCROL,
+                           ANTIC_PMBASE,
+                           ANTIC_CHBASE,
+                           ANTIC_NMIEN,
+                           ANTIC_NMIST,
+                           (uint8_t)ANTIC_ypos,
+                           (uint8_t)(ANTIC_ypos >> 8)};
+  memcpy(&header[24], antic, sizeof(antic));
+  const uint8_t gtia[] = {GTIA_COLPM0, GTIA_COLPM1, GTIA_COLPM2, GTIA_COLPM3,
+                          GTIA_COLPF0, GTIA_COLPF1, GTIA_COLPF2, GTIA_COLPF3,
+                          GTIA_COLBK,  GTIA_PRIOR,  GTIA_GRACTL};
+  memcpy(&header[36], gtia, sizeof(gtia));
+  memcpy(&header[48], POKEY_AUDF, 4);
+  memcpy(&header[52], POKEY_AUDC, 4);
+  header[56] = POKEY_AUDCTL[0];
+  header[57] = POKEY_IRQEN;
+  header[58] = POKEY_IRQST;
+  header[59] = POKEY_SKCTL;
+  header[60] = POKEY_SKSTAT;
+  header[61] = POKEY_KBCODE;
+  uint32_t counts[2] = {a8sio_sectorReads(), a8sio_xexSegments()};
+  memcpy(&header[64], counts, sizeof(counts));
+  FIL file;
+  UINT written = 0;
+  bool ok = f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK;
+  if (ok) {
+    ok = f_write(&file, header, sizeof(header), &written) == FR_OK &&
+         written == sizeof(header);
+    ok = ok &&
+         f_write(&file, a8machine_ram, sizeof(a8machine_ram), &written) ==
+             FR_OK &&
+         written == sizeof(a8machine_ram);
+    ok = (f_close(&file) == FR_OK) && ok;
+  }
+  a8host_setPaused(false);
+  return ok;
 }
 
 // Atari internal screen codes to ASCII: 0x00-0x3F are ' '..'_', 0x60-0x7F

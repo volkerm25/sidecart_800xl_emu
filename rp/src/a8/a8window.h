@@ -23,8 +23,16 @@
 
 #include <stdint.h>
 
+#ifdef A8_HOST_TEST
+// The PC test (tools/host) keeps the window in an array of its own.
+#define CHANDLER_APP_FREE_OFFSET 0x2300
+extern uint8_t a8test_window[];
+#define A8WINDOW_BASE a8test_window
+#else
 #include "chandler.h"
 #include "constants.h"
+#define A8WINDOW_BASE ((uint8_t *)&__rom_in_ram_start__)
+#endif
 
 #define A8WINDOW_LINES 200
 #define A8WINDOW_LINE_BYTES 160
@@ -42,6 +50,6 @@
 // The ROM4 engine serves each 16-bit halfword of ROM_IN_RAM as one m68k
 // word, so a native uint16_t store is the word the ST reads.
 #define A8WINDOW_WORDS(offset) \
-  ((volatile uint16_t *)((uint8_t *)&__rom_in_ram_start__ + (offset)))
+  ((volatile uint16_t *)(A8WINDOW_BASE + (offset)))
 
 #endif  // A8WINDOW_H

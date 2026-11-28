@@ -48,8 +48,7 @@
 ;
 ; Sound: the RP turns POKEY into YM2149 registers once per Atari frame and
 ; keeps them in the cartridge window (rp/src/a8/a8window.h); a routine in
-; the VBL queue writes them into the YM2149 at every VBL. (Until the
-; translation exists they stay 0: silent.)
+; the VBL queue writes them into the YM2149 at every VBL.
 
 	include inc/sidecart_layout.s
 	include inc/sidecart_macros.s

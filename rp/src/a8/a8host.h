@@ -39,6 +39,10 @@ typedef struct {
   uint8_t code[3];
   uint8_t portb;          // PORTB as the XL memory control sees it
   uint8_t nmien, irqen;   // ANTIC NMIEN, POKEY IRQEN
+  uint8_t dmactl;         // ANTIC DMACTL
+  uint16_t dlist;         // ANTIC display list address
+  uint16_t ypos;          // ANTIC scan line
+  uint8_t audf[4], audc[4], audctl;  // POKEY sound registers
 } A8HostStats;
 
 // Bring the ROMs from the SD card (a8roms), cold-start the Atari and start
@@ -61,6 +65,11 @@ void a8host_boot(bool withBasic);
 
 // A copy of the current speed figures.
 void a8host_getStats(A8HostStats *stats);
+
+// Core 0: pause the Atari and write its state (CPU, PORTB, ANTIC, GTIA,
+// POKEY, then the 64 KB of RAM) to the file path, then let it run on (do
+// not call with the menu open). False if the file could not be written.
+bool a8host_writeDump(const char *path);
 
 // One row (0..23) of the Atari's text screen (SAVMSC) as ASCII, 40
 // characters plus terminator. Inverse video (the cursor) comes out as '_'.

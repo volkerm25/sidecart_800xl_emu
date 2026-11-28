@@ -106,8 +106,7 @@ static const KeyMap stToAtari[128] = {
     [0x53] = KEY(AKEY_DELETE_CHAR, AKEY_DELETE_LINE),  // Delete
     [0x60] = KEY(AKEY_LESS, AKEY_GREATER),            // < >
     [0x62] = KEYS(AKEY_HELP),                         // Help
-    [0x63] = KEYS(AKEY_PARENLEFT),                    // keypad (
-    [0x64] = KEYS(AKEY_PARENRIGHT),                   // keypad )
+    // Keypad ( and ) are the diagnostic keys (a8menu.c).
     [0x65] = KEYS(AKEY_SLASH), [0x66] = KEYS(AKEY_ASTERISK),  // keypad / *
     [0x67] = KEYS(AKEY_7), [0x68] = KEYS(AKEY_8), [0x69] = KEYS(AKEY_9),
     [0x6A] = KEYS(AKEY_4), [0x6B] = KEYS(AKEY_5), [0x6C] = KEYS(AKEY_6),
