@@ -164,7 +164,10 @@ fire.
   (the loudest), with tones and noise, but no high-pass filters, no
   sampled sound (speech, digitised drums) and no key click.
 - Player graphics that a program keeps in ROM show as the RAM under it.
-- An 800XL with 64 KB: no 130XE memory. PAL only.
+- An 800XL with 64 KB: no 130XE memory. PAL only. Some cartridge
+  conversions of disk games need a 130XE: they copy their contents into
+  its extra 64 KB and stay black after the title picture here (one of
+  them is a 128 KB version of The Eidolon).
 
 ## When something goes wrong
 
