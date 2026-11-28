@@ -124,7 +124,7 @@ Umgesetzt (`a8sio.c`, `a8media.c`, `a8menu.c`):
   100 Frames gehalten), Space mit BASIC, E auswerfen, R Neustart, Q zum Desktop.
 
 Gemessen (Gerät): `test.xex`/`test.atr` laufen, Gremlins und Midway laufen. Guild of
-Thieves bootet und fragt nach Disk 2 – ein Diskwechsel ohne Neustart fehlt noch.
+Thieves bootet und fragt nach Disk 2; mit D (ATR in D1 einlegen ohne Neustart) läuft es weiter.
 
 ## 1. Konzept (gleich wie beim C64)
 

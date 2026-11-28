@@ -7,7 +7,8 @@
  *
  * Keys: cursor up/down choose, left/right turn pages, RETURN boots the
  * file without BASIC (what games and XEX files need), SPACE boots it with
- * BASIC, E empties the drive, R restarts the Atari (with BASIC), Q returns
+ * BASIC, D puts an ATR disk into drive 1 without a restart (the next disk
+ * of a game), E empties the drive, R restarts the Atari (with BASIC), Q returns
  * the ST to the desktop, F10 or Esc closes the menu.
  */
 

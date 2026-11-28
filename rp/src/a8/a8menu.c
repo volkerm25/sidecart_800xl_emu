@@ -27,6 +27,7 @@
 #define NAME_SIZE 64
 
 #define SC_ESC 0x01
+#define SC_D 0x20
 #define SC_E 0x12
 #define SC_R 0x13
 #define SC_Q 0x10
@@ -95,8 +96,8 @@ static void render(void) {
              (fileCount + LIST_ROWS - 1) / LIST_ROWS);
   }
   snprintf(text[22], COLS + 1, "%s", message);
-  snprintf(text[23], COLS + 1, "RETURN boot  SPACE boot with BASIC");
-  snprintf(text[24], COLS + 1, "E eject  R reset  Q quit  F10/Esc back");
+  snprintf(text[23], COLS + 1, "RETURN boot  SPACE +BASIC  F10/Esc back");
+  snprintf(text[24], COLS + 1, "D insert  E eject  R reset  Q quit");
   for (int i = 0; i < ROWS; i++) rows[i] = text[i];
   int invertRow =
       (fileCount > 0) ? LIST_FIRST_ROW + (selected - pageStart) : -1;
@@ -144,6 +145,24 @@ static void bootSelected(bool withBasic) {
   closeMenu();
 }
 
+// Put an ATR disk into drive 1 without restarting the Atari, for programs
+// that ask for the next disk.
+static void insertSelected(void) {
+  if (fileCount == 0) return;
+  const char *name = names[selected - pageStart];
+  size_t n = strlen(name);
+  if (n < 4 || strcasecmp(name + n - 4, ".atr") != 0) {
+    snprintf(message, sizeof(message), "Only ATR disks can be inserted.");
+    return;
+  }
+  const char *error = a8media_mount(name);
+  if (error != NULL) {
+    snprintf(message, sizeof(message), "%.38s", error);
+    return;
+  }
+  closeMenu();
+}
+
 static void handleKey(const A8InputKey *key) {
   if (!menuOpen) {
     if (key->scancode == SC_F10) openMenu();
@@ -170,6 +189,10 @@ static void handleKey(const A8InputKey *key) {
       break;
     case SC_SPACE:
       bootSelected(true);
+      if (!menuOpen) return;
+      break;
+    case SC_D:
+      insertSelected();
       if (!menuOpen) return;
       break;
     case SC_E:
