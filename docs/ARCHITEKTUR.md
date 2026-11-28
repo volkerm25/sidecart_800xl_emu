@@ -146,6 +146,44 @@ Diagnose wie beim C64: Keypad `(` Overlay (CPU, ANTIC, POKEY, D1) über dem lauf
 Gemessen (Gerät): `sound.xex`-Akkord, Gremlins, Midway und BASIC-`SOUND` klingen gut;
 49,8 fps, 47 % Last. `.data` endet bei `0x20003C40`.
 
+### Phase 6 – Module (2026-11-28)
+
+Umgesetzt (`a8cart.c` Banking, `a8cartstore.c` Flash):
+- CAR (Typ aus dem Header) und ROM ohne Header (8/16 KB). Typen wie Atari800: 1, 2, 8, 9,
+  10, 11, 12–14, 22–25, 26–32, 33–38, 39–42, 50, 51, 54–56.
+- Das ROM liegt in 8-KB-Slots im Flash hinter dem Code (`__a8cart_data_start` bis zum
+  Deskriptorsektor `0x10118000`, derzeit 856 KB). Leere Bänke zeigen auf den gelöschten
+  Slot 0, gleiche Bänke teilen sich einen Slot; die Slot-Tabelle steht im Deskriptor. So
+  passen die (meist halb leeren) 1-MB-Module: gemessen 136–392 KB belegt. Gleiches Modul
+  (Name, Größe, Datum, Lage) wird nicht neu geschrieben. Core 1 wird dafür angehalten und
+  neu gestartet (Kaltstart mit Modul), RAM des Atari dient als Puffer.
+- `$D5xx` geht an `a8cart_read/write`; `mapCartArea()` blendet `$8000`/`$A000` über RAM
+  und BASIC; XL: TRIG3 = Modul bei `$A000` sichtbar.
+- Menü: Return/Space auf Modul = einstecken + Kaltstart (D1 bleibt); Diskboot nimmt das
+  Modul heraus; E leert D1 und nimmt das Modul beim nächsten R heraus.
+
+**Fehler gefunden:** ANTICs Player/Missile-DMA (`pmg_dma`) liest `memory + PMBASE` direkt,
+nicht über `Atari_GetByte`. `memory` war 0 → auf dem RP2040 Lesen ab `0x00000000`
+(falsche PM-Grafik oder Busfehler, Core 1 hängt). Jetzt `memory = a8machine_ram`
+(PM-Daten im ROM zeigen das RAM darunter). Gefunden mit dem Host-Test unter
+AddressSanitizer.
+
+**SIO-Trap umgebaut:** Programme, die das OS ins RAM kopieren und den `JMP` bei SIOV auf eine
+eigene SIO umbiegen (Ultima II–IV als AtariMax-1-MB-Module laden so aus ihren Bänken), landeten
+im Trap. Jetzt bleibt SIOV ein `JMP`; `a8sio_patchOs` setzt ESCRTS `$00` an dessen Ziel
+(XL: `$C933`) und korrigiert beide XL-Prüfsummen (`$C000` über `$C002–$DFFF`, `$FFF8` über
+`$E000–$FFFF` ohne `$FFF8/9`). ROM-Deskriptor „A8R2“, damit alte Flash-Kopien neu entstehen.
+
+Außerdem: Dateiliste im Menü alphabetisch (Namen beim Öffnen in einen Heap-Block, beim
+Schließen frei). Setup-Menü wieder so lang wie im Template (24 Zeilen; eine Zeile mit allen
+40 Spalten belegt zwei, weil der Cursor umbricht): sonst rollt es, und
+`term_refreshMenuLiveInfo` schreibt die SELECT-/SD-Zeile an die alte Stelle. `[F]irmware`
+ohne Hello setzt den ST zurück (RESET, 500 ms halten, NOP) und startet nach dessen
+Veröffentlichung von Maschine/TOS (innerhalb 15 s).
+
+Gemessen (Gerät): `test.car`, Bellum (AtariMax 128), Ultima II–IV, Hawkquest, Drelbs, Caverns of
+Callisto (AtariMax 1 MB), Wonderboy (MegaCart 1 MB) laufen; 49,8 fps, 56 % Last bei Bellum.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,

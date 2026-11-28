@@ -70,6 +70,56 @@ static uint32_t xexOffset;
 static uint16_t xexFirstStart;
 static bool xexHaveFirst;
 
+// The XL OS's two checksums: of $C002-$DFFF, kept at $C000, and of
+// $E000-$FFF7 and $FFFA-$FFFF, kept at $FFF8.
+typedef struct {
+  uint16_t stored;
+  uint16_t first, last, skipFirst, skipLast;
+} Checksum;
+
+static const Checksum checksums[] = {
+    {0xC000, 0xC002, 0xDFFF, 0, 0},
+    {0xFFF8, 0xE000, 0xFFFF, 0xFFF8, 0xFFF9},
+};
+
+static uint16_t sumOf(const uint8_t *os16k, const Checksum *c) {
+  uint32_t sum = 0;
+  for (uint32_t a = c->first; a <= c->last; a++) {
+    if (a >= c->skipFirst && a <= c->skipLast) continue;
+    sum += os16k[a - 0xC000];
+  }
+  return (uint16_t)sum;
+}
+
+static uint16_t storedSum(const uint8_t *os16k, const Checksum *c) {
+  const uint8_t *p = os16k + (c->stored - 0xC000);
+  return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+bool a8sio_patchOs(uint8_t *os16k) {
+  const uint8_t *siov = os16k + (A8SIO_SIOV - 0xC000);
+  if (siov[0] != 0x4C) return false;
+  uint16_t target = (uint16_t)(siov[1] | (siov[2] << 8));
+  if (target < 0xC000 || target > 0xFFF0 ||
+      (target >= 0xD000 && target < 0xD800)) {
+    return false;
+  }
+  bool right[2];
+  for (int i = 0; i < 2; i++) {
+    right[i] = sumOf(os16k, &checksums[i]) == storedSum(os16k, &checksums[i]);
+  }
+  os16k[target - 0xC000] = 0xD2;  // ESCRTS: ESC, then RTS
+  os16k[target - 0xC000 + 1] = A8SIO_ESC_SIOV;
+  for (int i = 0; i < 2; i++) {
+    if (!right[i]) continue;
+    uint16_t sum = sumOf(os16k, &checksums[i]);
+    uint8_t *p = os16k + (checksums[i].stored - 0xC000);
+    p[0] = (uint8_t)sum;
+    p[1] = (uint8_t)(sum >> 8);
+  }
+  return true;
+}
+
 void a8sio_reset(void) {
   xexStarted = false;
   xexDone = false;

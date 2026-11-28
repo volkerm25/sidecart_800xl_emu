@@ -3,16 +3,20 @@
  * Description: The file menu over the Atari picture (see a8menu.h).
  * License: GPL v3
  *
- * The list shows the files in A8_FOLDER that end in .atr, .xex, .com or
- * .exe, in the order the card's directory holds them, a page at a time.
+ * The list shows the files in A8_FOLDER that end in .atr, .xex, .com,
+ * .exe, .car or .rom, sorted by name (case ignored), a page at a time. The
+ * names are read when the menu opens, into one heap block that is freed
+ * when it closes.
  */
 
 #include "a8menu.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
+#include "a8cartstore.h"
 #include "a8host.h"
 #include "a8input.h"
 #include "a8media.h"
@@ -26,7 +30,6 @@
 #define COLS 40
 #define LIST_FIRST_ROW 3
 #define LIST_ROWS 18
-#define NAME_SIZE 64
 
 #define SC_ESC 0x01
 #define SC_D 0x20
@@ -54,7 +57,9 @@ static bool menuOpen;
 static int fileCount;  // matching files in the folder
 static int pageStart;  // index of the first file on the page
 static int selected;   // index of the chosen file
-static char names[LIST_ROWS][NAME_SIZE];
+// The sorted names: fileCount pointers into one heap block (NULL while the
+// menu is closed).
+static char **names;
 static char message[COLS + 1];
 static bool overlayOn;
 static bool overlayShown;
@@ -62,33 +67,74 @@ static absolute_time_t overlayNext;
 static char dumpMessage[COLS + 1];
 static absolute_time_t dumpMessageUntil;
 
-static bool isMedia(const char *name) {
+static bool hasExtension(const char *name, const char *ext) {
   size_t n = strlen(name);
-  if (n < 4) return false;
-  const char *ext = name + n - 4;
-  return strcasecmp(ext, ".atr") == 0 || strcasecmp(ext, ".xex") == 0 ||
-         strcasecmp(ext, ".com") == 0 || strcasecmp(ext, ".exe") == 0;
+  return n >= 4 && strcasecmp(name + n - 4, ext) == 0;
 }
 
-// Count the files, and keep the names of those from index start on.
-static void loadPage(int start) {
-  memset(names, 0, sizeof(names));
+static bool isCartridge(const char *name) {
+  return hasExtension(name, ".car") || hasExtension(name, ".rom");
+}
+
+static bool isMedia(const char *name) {
+  return hasExtension(name, ".atr") || hasExtension(name, ".xex") ||
+         hasExtension(name, ".com") || hasExtension(name, ".exe") ||
+         isCartridge(name);
+}
+
+static void freeNames(void) {
+  free(names);  // the pointers and the names are one block
+  names = NULL;
   fileCount = 0;
-  pageStart = start;
+}
+
+static int compareNames(const void *a, const void *b) {
+  return strcasecmp(*(char *const *)a, *(char *const *)b);
+}
+
+// One pass over the folder: count the matching files and the bytes of their
+// names, or (into != NULL) copy up to count of them there.
+static void scanFolder(int *count, size_t *bytes, char **into) {
   DIR dir;
   FILINFO info;
-  if (f_opendir(&dir, A8_FOLDER) != FR_OK) return;
-  while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
-    if ((info.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !isMedia(info.fname)) {
-      continue;
+  int found = 0;
+  size_t used = 0;
+  char *text = into ? (char *)(into + *count) : NULL;
+  if (f_opendir(&dir, A8_FOLDER) == FR_OK) {
+    while (f_readdir(&dir, &info) == FR_OK && info.fname[0] != '\0') {
+      if ((info.fattrib & (AM_DIR | AM_HID | AM_SYS)) ||
+          !isMedia(info.fname)) {
+        continue;
+      }
+      size_t len = strlen(info.fname) + 1;
+      if (into != NULL) {
+        if (found >= *count || used + len > *bytes) break;  // card changed
+        into[found] = text + used;
+        memcpy(text + used, info.fname, len);
+      }
+      found++;
+      used += len;
     }
-    int slot = fileCount - start;
-    if (slot >= 0 && slot < LIST_ROWS) {
-      snprintf(names[slot], NAME_SIZE, "%s", info.fname);
-    }
-    fileCount++;
+    f_closedir(&dir);
   }
-  f_closedir(&dir);
+  *count = found;
+  *bytes = used;
+}
+
+// Read and sort the names. False when they do not fit in the heap.
+static bool loadNames(void) {
+  freeNames();
+  int count = 0;
+  size_t bytes = 0;
+  scanFolder(&count, &bytes, NULL);
+  if (count == 0) return true;
+  char **block = malloc((size_t)count * sizeof(char *) + bytes);
+  if (block == NULL) return false;
+  scanFolder(&count, &bytes, block);
+  qsort(block, (size_t)count, sizeof(char *), compareNames);
+  names = block;
+  fileCount = count;
+  return true;
 }
 
 static void render(void) {
@@ -97,13 +143,16 @@ static void render(void) {
   memset(text, 0, sizeof(text));
   const char *drive = a8media_name();
   snprintf(text[0], COLS + 1, "Atari 8-bit - files in " A8_FOLDER);
+  const char *cart = a8cartstore_name();
   snprintf(text[1], COLS + 1, "D1: %.35s", drive ? drive : "empty");
+  snprintf(text[2], COLS + 1, "Cartridge: %.29s", cart ? cart : "none");
   if (fileCount == 0) {
     snprintf(text[LIST_FIRST_ROW], COLS + 1,
-             " No .atr or .xex files in " A8_FOLDER);
+             " No .atr, .xex or .car files in " A8_FOLDER);
   }
   for (int i = 0; i < LIST_ROWS && pageStart + i < fileCount; i++) {
-    snprintf(text[LIST_FIRST_ROW + i], COLS + 1, " %.38s", names[i]);
+    snprintf(text[LIST_FIRST_ROW + i], COLS + 1, " %.38s",
+             names[pageStart + i]);
   }
   if (fileCount > LIST_ROWS) {
     snprintf(text[21], COLS + 1, " Page %d/%d  (cursor left/right)",
@@ -124,16 +173,17 @@ static void openMenu(void) {
   a8input_setMenuMode(true);
   menuOpen = true;
   message[0] = '\0';
-  int keep = selected;
-  loadPage(0);
-  if (keep >= fileCount) keep = 0;
-  selected = keep;
-  if (selected >= LIST_ROWS) loadPage(selected - selected % LIST_ROWS);
+  if (!loadNames()) {
+    snprintf(message, sizeof(message), "Too many files to list.");
+  }
+  if (selected >= fileCount) selected = 0;
+  pageStart = selected - selected % LIST_ROWS;
   render();
 }
 
 static void closeMenu(void) {
   menuOpen = false;
+  freeNames();
   a8video_setText(NULL, 0, -1);
   a8input_setMenuMode(false);
   a8host_setPaused(false);
@@ -144,13 +194,25 @@ static void choose(int index) {
   if (index < 0) index = 0;
   if (index >= fileCount) index = fileCount - 1;
   selected = index;
-  int page = selected - selected % LIST_ROWS;
-  if (page != pageStart) loadPage(page);
+  pageStart = selected - selected % LIST_ROWS;
 }
 
 static void bootSelected(bool withBasic) {
   if (fileCount == 0) return;
-  const char *name = names[selected - pageStart];
+  const char *name = names[selected];
+  if (isCartridge(name)) {
+    // Writing a large cartridge to flash takes a few seconds.
+    snprintf(message, sizeof(message), "Inserting the cartridge...");
+    render();
+    const char *error = a8host_insertCartridge(name);
+    if (error != NULL) {
+      snprintf(message, sizeof(message), "%.38s", error);
+      return;
+    }
+    closeMenu();
+    return;
+  }
+  a8host_ejectCartridge();
   const char *error = a8media_mount(name);
   if (error != NULL) {
     snprintf(message, sizeof(message), "%.38s", error);
@@ -164,9 +226,8 @@ static void bootSelected(bool withBasic) {
 // that ask for the next disk.
 static void insertSelected(void) {
   if (fileCount == 0) return;
-  const char *name = names[selected - pageStart];
-  size_t n = strlen(name);
-  if (n < 4 || strcasecmp(name + n - 4, ".atr") != 0) {
+  const char *name = names[selected];
+  if (!hasExtension(name, ".atr")) {
     snprintf(message, sizeof(message), "Only ATR disks can be inserted.");
     return;
   }
@@ -269,7 +330,8 @@ static void handleKey(const A8InputKey *key) {
       break;
     case SC_E:
       a8media_eject();
-      snprintf(message, sizeof(message), "Drive 1 empty.");
+      a8host_ejectCartridge();
+      snprintf(message, sizeof(message), "Drive empty, cartridge out at R.");
       break;
     case SC_R:
       a8host_boot(true);

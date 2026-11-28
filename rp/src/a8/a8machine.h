@@ -57,6 +57,9 @@ void a8machine_init(const A8MachineRoms *roms);
 // Core 1: cold start (power on) with the ROMs given to a8machine_init.
 void a8machine_coldStart(void);
 
+// Core 1, from a8cart: the cartridge's banks changed; map them.
+void a8machine_cartChanged(void);
+
 // Core 1: hold OPTION for the next frames frames, as if the user did. Before
 // a cold start of the XL, it starts without BASIC.
 void a8machine_holdOption(int frames);

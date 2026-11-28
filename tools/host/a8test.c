@@ -2,10 +2,11 @@
  * File: a8test.c
  * Description: Host (Linux PC) test of the Atari core as the firmware builds
  * it: MCUME pico800's CPU (patched as in the firmware), ANTIC, GTIA and
- * POKEY with rp/src/a8/a8machine.c, a8sio.c and a8sound.c. Runs a number of frames as
+ * POKEY with rp/src/a8/a8machine.c, a8sio.c, a8sound.c and a8cart.c. Runs a number of frames as
  * fast as it can, then prints the speed, the CPU state and the Atari's text
  * screen, and writes the last frame as a PPM picture. With a file (ATR or
- * XEX) it boots that, without BASIC, as the firmware's menu does. Only for
+ * XEX) it boots that, without BASIC, as the firmware's menu does; a CAR or
+ * ROM file goes into the cartridge slot. Only for
  * development: the OS ROMs are MCUME's arrays (see build.sh), never part of
  * this repo or the firmware.
  *
@@ -21,6 +22,7 @@
 #include <strings.h>
 #include <time.h>
 
+#include "a8cart.h"
 #include "a8machine.h"
 #include "a8media.h"
 #include "a8sio.h"
@@ -117,6 +119,37 @@ static void writePpm(const char *path) {
   fclose(f);
 }
 
+static bool isCartridge(const char *name) {
+  size_t n = strlen(name);
+  return n > 4 && (strcasecmp(name + n - 4, ".car") == 0 ||
+                   strcasecmp(name + n - 4, ".rom") == 0);
+}
+
+// A CAR or ROM file into the slot, as a8cartstore does into flash.
+static bool insertCartridge(const char *name) {
+  static uint8_t file[A8CART_HEADER_SIZE + 1024 * 1024 + 1];
+  FILE *f = fopen(name, "rb");
+  if (f == NULL) {
+    fprintf(stderr, "cannot open %s\n", name);
+    return false;
+  }
+  size_t size = fread(file, 1, sizeof(file), f);
+  fclose(f);
+  bool car = strcasecmp(name + strlen(name) - 4, ".car") == 0;
+  size_t skip = car ? A8CART_HEADER_SIZE : 0;
+  if (size < skip) size = skip;
+  int type = 0;
+  const char *error =
+      a8cart_check(car ? file : NULL, (uint32_t)(size - skip), &type);
+  if (error != NULL) {
+    fprintf(stderr, "%s: %s\n", name, error);
+    return false;
+  }
+  a8cart_set(type, file + skip, NULL, (uint32_t)(size - skip));
+  printf("cartridge type %d, %zu KB\n", type, (size - skip) / 1024);
+  return true;
+}
+
 int main(int argc, char **argv) {
   int count = argc > 1 ? atoi(argv[1]) : 300;
   const char *ppm = argc > 2 ? argv[2] : "a8test.ppm";
@@ -127,30 +160,20 @@ int main(int argc, char **argv) {
   } else {
     memcpy(os16k + 0x1800, romos, sizeof(romos));  // OS-B at $D800
   }
-  // The SIO trap, as a8roms puts it into the flash copy, with the XL OS's
-  // checksum over $E000-$FFFF (at $FFF8) corrected.
-  uint32_t before = 0;
-  for (uint32_t a = 0xE000; a <= 0xFFFF; a++) {
-    if (a != 0xFFF8 && a != 0xFFF9) before += os16k[a - 0xC000];
-  }
-  os16k[A8SIO_SIOV - 0xC000] = 0xD2;
-  os16k[A8SIO_SIOV - 0xC000 + 1] = A8SIO_ESC_SIOV;
-  os16k[A8SIO_SIOV - 0xC000 + 2] = 0x60;
-  uint16_t storedSum = (uint16_t)(os16k[0x3FF8] | (os16k[0x3FF9] << 8));
-  if ((uint16_t)before == storedSum) {
-    uint16_t sum = (uint16_t)(before - 0x4C - 0x33 - 0xC9 + 0xD2 + 0x60);
-    sum = (uint16_t)(sum + A8SIO_ESC_SIOV);
-    os16k[0x3FF8] = (uint8_t)sum;
-    os16k[0x3FF9] = (uint8_t)(sum >> 8);
-  }
-  if (argc > 3 && !mount(argv[3])) {
+  // The SIO trap, as a8roms puts it into the flash copy.
+  a8sio_patchOs(os16k);
+  if (argc > 3 && isCartridge(argv[3])) {
+    if (!insertCartridge(argv[3])) return 1;
+  } else if (argc > 3 && !mount(argv[3])) {
     fprintf(stderr, "cannot mount %s\n", argv[3]);
     return 1;
   }
   A8MachineRoms roms = {A8TEST_MACHINE, os16k, NULL};
   a8machine_init(&roms);
   if (argc > 3) {
-    a8machine_holdOption(120);
+    // Without BASIC, as the menu boots a disk; a cartridge boots as it is
+    // (some read OPTION themselves).
+    if (!isCartridge(argv[3])) a8machine_holdOption(120);
     a8sio_reset();
     a8machine_coldStart();
   }

@@ -9,9 +9,8 @@
  * descriptor sector. The descriptor is written last, so ROMs whose write
  * did not finish are never used.
  *
- * The OS gets the SIO trap: the JMP at SIOV ($E459) becomes ESC $00, which
- * also returns (opcode $D2, see a8sio.h). The XL OS checks a checksum over
- * that part of the ROM at power-on, so it is corrected to match.
+ * The OS gets the SIO trap (a8sio_patchOs): the start of the SIO routine
+ * SIOV jumps to becomes ESCRTS $00, with the XL OS's checksums corrected.
  */
 
 #include "a8roms.h"
@@ -32,7 +31,7 @@ extern uint8_t __a8roms_flash_start[];
 #define BASIC_SIZE 0x2000u
 #define ROMS_SIZE (OS_SIZE + BASIC_SIZE)
 #define AREA_SIZE (ROMS_SIZE + FLASH_SECTOR_SIZE)
-#define DESCRIPTOR_MAGIC 0x31523841u  // "A8R1"
+#define DESCRIPTOR_MAGIC 0x32523841u  // "A8R2": SIO trap at SIOV's target
 
 typedef struct {
   uint32_t magic;
@@ -81,36 +80,6 @@ static bool readPart(FIL *file, uint32_t skip, uint8_t *dest, uint32_t size) {
   UINT got = 0;
   return f_lseek(file, skip) == FR_OK &&
          f_read(file, dest, size, &got) == FR_OK && got == size;
-}
-
-// The XL OS's checksum of $E000-$FFF7 and $FFFA-$FFFF, which it keeps at
-// $FFF8 and checks at power-on: a mismatch sends it into the self-test.
-static uint16_t upperChecksum(const uint8_t *os16k) {
-  uint32_t sum = 0;
-  for (uint32_t a = 0xE000; a <= 0xFFFF; a++) {
-    if (a == 0xFFF8 || a == 0xFFF9) continue;
-    sum += os16k[a - 0xC000];
-  }
-  return (uint16_t)sum;
-}
-
-// Put the SIO trap over the JMP at SIOV, and keep the checksum right if it
-// was right before. False if the OS has no JMP there.
-static bool patchSiov(uint8_t *os16k) {
-  uint8_t *siov = os16k + (A8SIO_SIOV - 0xC000);
-  if (siov[0] != 0x4C) return false;
-  uint8_t *stored = os16k + (0xFFF8 - 0xC000);
-  bool checksumRight =
-      upperChecksum(os16k) == (uint16_t)(stored[0] | (stored[1] << 8));
-  siov[0] = 0xD2;  // ESC, then RTS
-  siov[1] = A8SIO_ESC_SIOV;
-  siov[2] = 0x60;  // RTS (not reached)
-  if (checksumRight) {
-    uint16_t sum = upperChecksum(os16k);
-    stored[0] = (uint8_t)sum;
-    stored[1] = (uint8_t)(sum >> 8);
-  }
-  return true;
 }
 
 static void setStatus(int machine, bool basic) {
@@ -176,7 +145,7 @@ bool a8roms_load(uint8_t *scratch, size_t scratchSize, A8MachineRoms *roms) {
     snprintf(statusText, sizeof(statusText), "bad %.24s", name);
     return false;
   }
-  if (!patchSiov(scratch)) {
+  if (!a8sio_patchOs(scratch)) {
     snprintf(statusText, sizeof(statusText), "OS not supported (SIOV)");
     return false;
   }

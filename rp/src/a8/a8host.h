@@ -63,6 +63,14 @@ void a8host_setPaused(bool paused);
 // (OPTION held, for games and XEX files; only the XL has BASIC built in).
 void a8host_boot(bool withBasic);
 
+// Core 0: take the cartridge out at the next cold start (a8host_boot).
+void a8host_ejectCartridge(void);
+
+// Core 0: put the cartridge file A8_FOLDER/name into the slot (into flash)
+// and cold-start the Atari with it; core 1 starts afresh. NULL, or why it
+// failed (the Atari then starts without a cartridge).
+const char *a8host_insertCartridge(const char *name);
+
 // A copy of the current speed figures.
 void a8host_getStats(A8HostStats *stats);
 

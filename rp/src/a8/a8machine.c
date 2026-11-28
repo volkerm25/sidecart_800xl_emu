@@ -27,6 +27,7 @@
 
 #include <string.h>
 
+#include "a8cart.h"
 #include "a8core.h"
 #include "akey.h"
 #include "antic.h"
@@ -46,8 +47,11 @@
 
 int tv_mode = TV_PAL;
 UBYTE INPUT_key_consol = 0x07;  // bits 0-2 START, SELECT, OPTION, 1 = up
-// memory.h declares it; with PAGED_MEM the core never dereferences it.
-unsigned char *memory = 0;
+// memory.h declares it. With PAGED_MEM the core reads memory through
+// Atari_GetByte, except ANTIC's player/missile DMA (pmg_dma), which reads
+// memory + PMBASE directly: a8machine_init points it at the RAM. (Player
+// graphics in a cartridge's or the OS's ROM show the RAM under them.)
+unsigned char *memory;
 
 // POKEY sound synthesis (pokeysnd.c) is not built: the sound goes to the
 // ST's YM2149 as translated registers. pokey.c still refers to these.
@@ -134,12 +138,29 @@ static void updateXlMap(void) {
   } else {
     mapRam(0x50, 0x08);
   }
-  if ((portb & 0x02) == 0 && roms.basic != NULL) {
-    mapRom(0xA0, 0x20, roms.basic);                // $A000-$BFFF
+}
+
+// $8000-$BFFF: the cartridge where it shows, else the XL's BASIC (PORTB bit
+// 1 clear) at $A000, else RAM. On the XL, TRIG3 tells the OS whether the
+// cartridge shows at $A000.
+static void mapCartArea(void) {
+  if (a8cart_8000 != NULL) {
+    mapRom(0x80, 0x20, a8cart_8000);
+  } else {
+    mapRam(0x80, 0x20);
+  }
+  bool xl = roms.machine == A8MACHINE_XL;
+  if (a8cart_a000 != NULL) {
+    mapRom(0xA0, 0x20, a8cart_a000);
+  } else if (xl && (portbPins() & 0x02) == 0 && roms.basic != NULL) {
+    mapRom(0xA0, 0x20, roms.basic);
   } else {
     mapRam(0xA0, 0x20);
   }
+  if (xl) GTIA_TRIG[3] = (a8cart_a000 != NULL) ? 1 : 0;
 }
+
+void a8machine_cartChanged(void) { mapCartArea(); }
 
 static void buildMap(void) {
   memset(unmapped, 0xFF, sizeof(unmapped));
@@ -147,14 +168,14 @@ static void buildMap(void) {
     readMap[p] = NULL;  // I/O
     writeMap[p] = NULL;
   }
+  mapRam(0x00, 0xC0);
   if (roms.machine == A8MACHINE_XL) {
-    mapRam(0x00, 0xC0);
     updateXlMap();
   } else {
-    mapRam(0x00, 0xC0);
     mapUnmapped(0xC0, 0x10);
     mapRom(0xD8, 0x28, roms.os16k + 0x1800);
   }
+  mapCartArea();
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +223,10 @@ static void piaWrite(uint16_t addr, uint8_t value) {
       } else {
         ddrb = value;
       }
-      if (roms.machine == A8MACHINE_XL) updateXlMap();
+      if (roms.machine == A8MACHINE_XL) {
+        updateXlMap();
+        mapCartArea();
+      }
       break;
     case 2:
       pactl = value;
@@ -234,8 +258,10 @@ uint8 __not_in_flash_func(Atari_GetByte)(uint16 addr) {
       return piaRead(addr);
     case 0xD400:
       return ANTIC_GetByte(addr, FALSE);
+    case 0xD500:
+      return a8cart_read(addr);
     default:
-      return 0xFF;  // $D100 PBI, $D500 cartridge control, $D600-$D7FF
+      return 0xFF;  // $D100 PBI, $D600-$D7FF
   }
 }
 
@@ -257,6 +283,9 @@ void __not_in_flash_func(Atari_PutByte)(uint16 addr, uint8 byte) {
       break;
     case 0xD400:
       ANTIC_PutByte(addr, byte);
+      break;
+    case 0xD500:
+      a8cart_write(addr, byte);
       break;
     default:
       break;
@@ -359,15 +388,14 @@ void a8machine_coldStart(void) {
   // Power-on RAM: zero. (Real RAM holds a pattern; the OS clears it.)
   memset(a8machine_ram, 0, sizeof(a8machine_ram));
   piaReset();
+  a8cart_reset();
   buildMap();
   ANTIC_Reset();
   POKEY_Initialise();
   ANTIC_NMIEN = 0x00;
   ANTIC_NMIST = 0x00;
   for (int i = 0; i < 4; i++) GTIA_TRIG[i] = 1;
-  // TRIG3 on the XL reads 1 with a cartridge in the slot, 0 without; the
-  // OS compares it with its copy GINTLK. No cartridges yet.
-  if (roms.machine == A8MACHINE_XL) GTIA_TRIG[3] = 0;
+  mapCartArea();  // the XL's TRIG3
   // a8machine_input stays: a key held through the reset counts (OPTION
   // disables BASIC on the XL).
   INPUT_key_consol = (UBYTE)(~a8machine_input.consol & 0x07);
@@ -376,6 +404,7 @@ void a8machine_coldStart(void) {
 
 void a8machine_init(const A8MachineRoms *romsIn) {
   roms = *romsIn;
+  memory = a8machine_ram;
   memset((void *)&a8machine_input, 0, sizeof(a8machine_input));
   a8machine_input.key = AKEY_NONE;
   ANTIC_Initialise();

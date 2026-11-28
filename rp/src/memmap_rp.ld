@@ -23,7 +23,12 @@
 
 MEMORY
 {
-    FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 1024k  /* The first 1024kb available */
+    /* The app's code, then the cartridge ROM (a8/a8cartstore.c) from the
+       first 4 KB boundary after the code up to the cartridge's descriptor
+       sector, then the Atari's ROMs. The cartridge gets what the code
+       leaves. */
+    FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 1120k
+    A8CART_DESCRIPTOR(r) : ORIGIN = 0x10118000, LENGTH = 4k
     ROM_TEMP(rw) : ORIGIN = 0x10100000, LENGTH = 128k /* Store the 128KB ROM loaded here */
     /* The Atari's ROMs (a8/a8roms.c), copied from the SD card: the OS as
        16 KB from $C000, BASIC (8 KB), then a 4 KB descriptor sector. The
@@ -45,6 +50,8 @@ MEMORY
 }
 
 __a8roms_flash_start = ORIGIN(A8ROMS_FLASH);
+__a8cart_descriptor = ORIGIN(A8CART_DESCRIPTOR);
+__a8cart_data_end = ORIGIN(A8CART_DESCRIPTOR);
 
 ENTRY(_entry_point)
 
@@ -259,6 +266,8 @@ SECTIONS
     .flash_end : {
         PROVIDE(__flash_binary_end = .);
     } > FLASH
+    /* The cartridge ROM starts on the first flash sector after the code. */
+    __a8cart_data_start = ALIGN(__flash_binary_end, 4096);
 
    .rom_temp :
     {

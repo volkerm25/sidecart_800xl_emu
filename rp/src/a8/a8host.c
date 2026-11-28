@@ -12,6 +12,8 @@
 
 #include <string.h>
 
+#include "a8cart.h"
+#include "a8cartstore.h"
 #include "a8core.h"
 #include "a8machine.h"
 #include "a8media.h"
@@ -109,6 +111,7 @@ static volatile bool pausedNow = false;
 #define BOOT_WITH_BASIC 1
 #define BOOT_WITHOUT_BASIC 2
 static volatile int bootRequested = BOOT_NONE;
+static volatile bool ejectCartRequested = false;
 
 // OPTION held this long after a cold start without BASIC: the XL OS reads
 // it early in its power-on code.
@@ -135,6 +138,10 @@ static void core1Main(void) {
     int boot = bootRequested;
     if (boot != BOOT_NONE) {
       bootRequested = BOOT_NONE;
+      if (ejectCartRequested) {
+        ejectCartRequested = false;
+        a8cart_set(0, NULL, NULL, 0);
+      }
       a8sio_reset();
       a8machine_holdOption(boot == BOOT_WITHOUT_BASIC ? OPTION_HOLD_FRAMES : 0);
       a8machine_coldStart();
@@ -156,6 +163,34 @@ void a8host_setPaused(bool paused) {
 
 void a8host_boot(bool withBasic) {
   bootRequested = withBasic ? BOOT_WITH_BASIC : BOOT_WITHOUT_BASIC;
+}
+
+void a8host_ejectCartridge(void) {
+  a8cartstore_forget();
+  ejectCartRequested = true;
+}
+
+// Writing the cartridge to flash takes core 1's code away: stop core 1
+// between two frames, hold it in reset, and start it afresh, which
+// cold-starts the Atari with the cartridge. Its RAM serves as the buffer.
+const char *a8host_insertCartridge(const char *name) {
+  a8host_setPaused(true);
+  while (multicore_fifo_rvalid()) {
+    tight_loop_contents();  // the converter takes the lines core 1 posted
+  }
+  irq_set_enabled(SIO_IRQ_PROC0, false);
+  multicore_reset_core1();
+  hostRunning = false;
+  pauseRequested = false;
+  pausedNow = false;
+  bootRequested = BOOT_NONE;
+  ejectCartRequested = false;
+  const char *error =
+      a8cartstore_insert(name, a8machine_ram, sizeof(a8machine_ram));
+  a8sio_reset();
+  multicore_launch_core1(core1Main);
+  a8video_startConverter();
+  return error;
 }
 
 bool a8host_start(void) {
