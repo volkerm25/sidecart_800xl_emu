@@ -17,9 +17,20 @@
  *   byte 14  bits 3-6 joystick 0 (the mouse port), bit 7 its fire button
  *            (bits 0-2 are the keypad's 0 . Enter); not used
  *
- * Mapped so far (phase 1): the joystick to Atari joystick 1, F1 START,
- * F2 SELECT, F3 OPTION, F10 back to the desktop. The keyboard follows in
- * phase 2.
+ * Keys (German ST keyboard; see a8input.c for how they map):
+ *   letters, digits, symbols   as printed on the key; CTRL as on the Atari
+ *   U/O/A umlaut               @ (SHIFT: \), [, ]
+ *   Esc, Tab, Backspace, Return, Help, CapsLock   the Atari's keys
+ *   cursor keys                cursor (CTRL + - = + *)
+ *   Insert, Delete, Clr/Home   insert, delete, clear (SHIFT: line)
+ *   Undo                       BREAK
+ *   F1, F2, F3                 START, SELECT, OPTION
+ *   F4                         the Atari (inverse video) key
+ *   F5                         RESET (warm start)
+ *   F6                         power off and on (cold start); with F3 held
+ *                              the XL starts without BASIC
+ *   F10                        back to the desktop
+ *   joystick                   Atari joystick 1
  */
 
 #ifndef A8INPUT_H

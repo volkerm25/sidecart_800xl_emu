@@ -171,7 +171,8 @@ set(A8_CORE_SOURCES
 set(A8_HOST_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8machine.c
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8host.c
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8video.c)
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8video.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8input.c)
 target_sources(${PROJECT_NAME} PRIVATE ${A8_CORE_SOURCES} ${A8_HOST_SOURCES})
 # The core's headers (atari.h, memory.h, ...) come first for these, so
 # they do not collide with the template's. a8core.h declares what the core
@@ -182,10 +183,9 @@ set_source_files_properties(${A8_CORE_SOURCES} ${A8_HOST_SOURCES} PROPERTIES
 set_source_files_properties(${A8_CORE_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/a8/a8core.h")
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/a8)
-# The ROM loader and the input mapping need only the template's headers.
+# The ROM loader needs only the template's headers.
 target_sources(${PROJECT_NAME} PRIVATE
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8roms.c
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8input.c)
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8roms.c)
 # The emulator runs without Wi-Fi (see lwipopts.h and emul.c).
 add_compile_definitions(A8_NO_WIFI=1)
 # A8_ROMS_IN_RAM=1 in the environment of build.sh serves the OS ROM and

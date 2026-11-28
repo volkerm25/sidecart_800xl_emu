@@ -275,9 +275,36 @@ uint8_t a8machine_peek(uint16_t addr) {
 // Called by POKEY on every line; nothing to do (no mice).
 void INPUT_Scanline(void) {}
 
+// The RESET key. On the XL it pulls the CPU's reset line: the PIA (and
+// with it PORTB's memory control) and ANTIC reset, RAM stays. On the 800
+// it only raises ANTIC's RESET NMI. (As Atari800's Atari800_Warmstart.)
+static void warmStart(void) {
+  if (roms.machine == A8MACHINE_XL) {
+    piaReset();
+    buildMap();
+    ANTIC_Reset();
+    CPU_Reset();
+  } else {
+    ANTIC_NMIST |= 0x20;
+    CPU_NMI();
+  }
+}
+
 static void inputFrame(void) {
   static int lastKey = AKEY_NONE;
   static bool lastBreak = false;
+  static uint8_t lastReset = A8MACHINE_RESET_NONE;
+
+  // A reset request acts once per press (the ST holds the key down).
+  uint8_t reset = a8machine_input.reset;
+  if (reset != lastReset) {
+    lastReset = reset;
+    if (reset == A8MACHINE_RESET_WARM) {
+      warmStart();
+    } else if (reset == A8MACHINE_RESET_COLD) {
+      a8machine_coldStart();
+    }
+  }
 
   for (int j = 0; j < 2; j++) {
     GTIA_TRIG[j] = a8machine_input.trig[j] ? 0 : 1;
@@ -331,14 +358,16 @@ void a8machine_coldStart(void) {
   // TRIG3 on the XL reads 1 with a cartridge in the slot, 0 without; the
   // OS compares it with its copy GINTLK. No cartridges yet.
   if (roms.machine == A8MACHINE_XL) GTIA_TRIG[3] = 0;
-  memset((void *)&a8machine_input, 0, sizeof(a8machine_input));
-  a8machine_input.key = AKEY_NONE;
-  INPUT_key_consol = 0x07;
+  // a8machine_input stays: a key held through the reset counts (OPTION
+  // disables BASIC on the XL).
+  INPUT_key_consol = (UBYTE)(~a8machine_input.consol & 0x07);
   CPU_Reset();
 }
 
 void a8machine_init(const A8MachineRoms *romsIn) {
   roms = *romsIn;
+  memset((void *)&a8machine_input, 0, sizeof(a8machine_input));
+  a8machine_input.key = AKEY_NONE;
   ANTIC_Initialise();
   GTIA_Initialise();
   POKEY_Initialise();

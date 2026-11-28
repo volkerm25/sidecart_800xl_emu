@@ -87,6 +87,26 @@ RAM-Funktionen nur nach Blick in die Map.
 Offen: Konsolentasten noch nicht geprüft (im BASIC-Editor ohne Wirkung; Self-Test erst
 mit Tastatur über `BYE`). Farbreduktion bei vielen Farben/DLIs noch nicht gesehen.
 
+### Phase 2 – Tastatur (2026-11-28)
+
+Umgesetzt (`a8input.c`):
+- **Abbildung nach Zeichen, nicht nach Position:** jede Taste liefert den Atari-Code des
+  Zeichens, das auf der deutschen ST-Tastatur steht, ohne und mit SHIFT (POKEYs KBCODE
+  trägt SHIFT/CTRL selbst: ST-SHIFT+7 → Atari `/`, SHIFT+8 → `(`). Mit CTRL geht der
+  ungeshiftete Code mit CTRL-Bit (Grafikzeichen, CTRL+Pfeile wie am Atari). Ü/Ö/Ä →
+  `@` (SHIFT `\`), `[`, `]`. Der Atari liest eine Taste: die zuletzt gedrückte zählt.
+  SKSTAT-SHIFT folgt den ST-SHIFT-Tasten.
+- Sondertasten: Undo = BREAK, Help = HELP, CapsLock = CAPS, F4 = Atari-/Inverse-Taste,
+  Cursor, Insert/Delete/Clr-Home, F1–F3 = START/SELECT/OPTION, **F5 = RESET**
+  (XL: PIA, ANTIC, CPU zurück, RAM bleibt; 800: RESET-NMI), **F6 = Kaltstart** (mit F3
+  gehalten startet der XL ohne BASIC – `a8machine_input` bleibt über den Reset erhalten),
+  F10 = zurück zum Desktop.
+- Der Befehls-Callback läuft aus dem Flash (sonst wächst `.data` durch Inlining);
+  `.data` endet bei `0x20003CF0` (784 Byte unter der Klippe).
+
+Gemessen (Gerät): alle Tasten funktionieren, BASIC-Programme lassen sich eingeben und
+laufen, Konsolentasten, RESET und Kaltstart wirken.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,

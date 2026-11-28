@@ -42,7 +42,12 @@ typedef struct {
   volatile int16_t key;      // POKEY key code (AKEY_*), -1 none
   volatile bool shift;
   volatile bool breakKey;
+  volatile uint8_t reset;    // A8MACHINE_RESET_*, held while the key is
 } A8MachineInput;
+
+#define A8MACHINE_RESET_NONE 0
+#define A8MACHINE_RESET_WARM 1  // the RESET key
+#define A8MACHINE_RESET_COLD 2  // power off and on
 
 extern A8MachineInput a8machine_input;
 
