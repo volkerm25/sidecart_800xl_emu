@@ -1,7 +1,7 @@
 {
   "uuid": "<APP_UUID>",
   "name": "Atari 800XL Emulator",
-  "description": "Atari 800XL emulator: the RP2040 runs the Atari 8-bit computer, the Atari ST shows the picture, plays the sound on its YM2149 and supplies keyboard and joystick. OS and BASIC ROMs from the SD card.",
+  "description": "Atari 800XL emulator: the RP2040 runs the Atari 8-bit computer, the Atari ST shows the picture, plays the sound on its YM2149 and supplies keyboard and joystick. OS and BASIC ROMs from the SD card. <a target='_blank' href='https://github.com/volkerm25/sidecart_800xl_emu#what-you-need'>Learn more</a>",
   "image": "https://raw.githubusercontent.com/volkerm25/sidecart_800xl_emu/main/icon.png",
   "tags": [
     "Emulator",

@@ -26,7 +26,21 @@ but not all; the [limits](#what-does-not-work-yet) below say why.
 
 ## Installation
 
-The app is not in the Booster's app store yet; install it by hand:
+The app is in the **Testing** channel of the
+[SidecarTridge Microfirmware Store](https://md-store.sidecartridge.com/?channel=test#atari-st/13a10429-2939-457a-a284-c996cfc519c5).
+To install it from the Booster:
+
+1. Open the Booster's web page and go to **Config**. Set **Apps catalog
+   URL** to **Testing - unstable releases** and click **Save**.
+2. In **Apps**, find **Atari 800XL Emulator** and click **Download**.
+3. Copy the ROM files to the folder `/atari8/roms` of the SD card.
+   These names work too: `xlos.rom`, `os-xl.rom` (OS), `basic.rom`,
+   `basicc.rom` (BASIC), `osb.rom`, `os-b.rom` (OS-B). The app creates
+   `/atari8` and `/atari8/roms` at its first start if they are missing,
+   so you can also launch it once and then copy the ROMs.
+4. Launch **Atari 800XL Emulator** from the Booster.
+
+### Installing by hand
 
 1. Download the release from
    [GitHub](https://github.com/volkerm25/sidecart_800xl_emu/releases):
@@ -34,9 +48,8 @@ The app is not in the Booster's app store yet; install it by hand:
    and `13a10429-2939-457a-a284-c996cfc519c5.json`.
 2. Copy both to the `/apps` folder of the SD card. Name the `.uf2` file
    without the version: `13a10429-2939-457a-a284-c996cfc519c5.uf2`.
-3. Create the folder `/atari8/roms` and copy the ROM files into it.
-   These names work too: `xlos.rom`, `os-xl.rom` (OS), `basic.rom`,
-   `basicc.rom` (BASIC), `osb.rom`, `os-b.rom` (OS-B).
+3. Create the folder `/atari8/roms` and copy the ROM files into it,
+   as in step 3 above.
 4. Put the SD card back, open the Booster (its web page or its menu on the
    ST) and launch **Atari 800XL Emulator**.
 
