@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.1.1 (2026-12-01) - release
+
+- **SD card folders.** The app now creates `/atari8` and `/atari8/roms`
+  on the SD card after mounting it. Its default folder was still the
+  template's `/test`, which it created empty instead; devices that saved
+  `/test` with v0.1.0 get the new folders too.
+- **Store.** The app is in the SidecarTridge store's Testing channel; its
+  description links to the README's "What you need" section, and the
+  README explains the installation from the store, with the manual
+  installation as an alternative.
+- **README.** Some cartridge conversions of disk games need a 130XE and
+  stay black after the title picture.
+- **CI** builds the release configuration without HTTPS only: the debug
+  build does not fit in RAM next to the emulator.
+
 ## v0.1.0 (2026-11-28) - release
 
 The first release of the Atari 800XL emulator. The RP2040 runs an Atari
