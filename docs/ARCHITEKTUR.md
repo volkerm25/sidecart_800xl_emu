@@ -268,7 +268,9 @@ Fast 1:1:
 
 Das neue Repo frisch aus `md-microfirmware-template` anlegen (nicht dieses Repo kopieren) und
 nur die Dateien holen, die im C64-Projekt gegenüber dem Template geändert oder neu sind.
-Am einfachsten mit dem C64-Repo als zweitem Remote: `git checkout c64/main -- <pfad>`.
+Am einfachsten direkt aus dem Nachbarverzeichnis `../sidecart_c64_emu` kopieren. Das C64-Repo
+nicht als zweites Remote eintragen: Ein Fetch holt seine Tags mit, und ein mitgepushter C64-Tag
+(`v0.4.0`) hat in diesem Repo ein Release mit den C64-Dateien ausgelöst.
 
 Fast unverändert:
 - `.claude/agents/sidecartridge-md-expert.md`, `atari-st-expert.md`,
