@@ -15,6 +15,7 @@
 #include "a8cart.h"
 #include "a8cartstore.h"
 #include "a8core.h"
+#include "a8lines.h"
 #include "a8machine.h"
 #include "a8media.h"
 #include "a8roms.h"
@@ -52,14 +53,14 @@ static uint32_t nextFrameUs = 0;  // when the next frame may start
 
 void emu_printf(const char *text) { (void)text; }
 
-// ANTIC hands over 240 lines of 320 pixels (Atari colours); the 200 from
-// A8VIDEO_FIRST_LINE on go to the ST.
+// ANTIC hands over 240 lines of 320 pixels (Atari colours); a8lines picks
+// the 200 that go to the ST.
 void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
                                             int height, int line) {
   (void)width;
   (void)height;
-  int stLine = line - A8VIDEO_FIRST_LINE;
-  if (stLine >= 0 && stLine < A8WINDOW_LINES) {
+  int stLine = a8lines_line(line, VBuf);
+  if (stLine >= 0) {
     uint32_t start = time_us_32();
     a8video_line(stLine, VBuf);
     videoUs += time_us_32() - start;
@@ -71,6 +72,7 @@ void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
 // starts afresh instead of racing to catch up.
 void __not_in_flash_func(emu_DrawVsync)(void) {
   a8video_frameEnd(GTIA_COLBK);
+  a8lines_frameEnd();
   a8sound_frame();
   uint32_t now = time_us_32();
   uint32_t busy = now - frameStartUs;

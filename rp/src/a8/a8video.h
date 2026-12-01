@@ -5,10 +5,9 @@
  * lines that changed.
  * License: GPL v3
  *
- * Lines: ANTIC renders 240 lines of 320 pixels; the 200 from
- * A8VIDEO_FIRST_LINE on (the 192 lines of a normal display list and four
- * above and below) go to the ST. Each pixel is an Atari colour (hue in bits
- * 4-7, luminance in bits 0-3).
+ * Lines: ANTIC renders 240 lines of 320 pixels; 200 of them go to the ST
+ * (a8lines picks them). Each pixel is an Atari colour (hue in bits 4-7,
+ * luminance in bits 0-3).
  *
  * Colours: the ST shows 16 of its 512 colours at a time, the Atari up to
  * 128 (256 in GTIA modes), and display list interrupts change them line by
@@ -31,8 +30,6 @@
 #define A8VIDEO_H
 
 #include <stdint.h>
-
-#define A8VIDEO_FIRST_LINE 20  // of ANTIC's 240
 
 #ifdef __cplusplus
 extern "C" {

@@ -189,7 +189,8 @@ set(A8_HOST_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8input.c
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8sio.c
     ${CMAKE_CURRENT_LIST_DIR}/a8/a8sound.c
-    ${CMAKE_CURRENT_LIST_DIR}/a8/a8cart.c)
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8cart.c
+    ${CMAKE_CURRENT_LIST_DIR}/a8/a8lines.c)
 target_sources(${PROJECT_NAME} PRIVATE ${A8_CORE_SOURCES} ${A8_HOST_SOURCES})
 # The core's headers (atari.h, memory.h, ...) come first for these, so
 # they do not collide with the template's. a8core.h declares what the core
