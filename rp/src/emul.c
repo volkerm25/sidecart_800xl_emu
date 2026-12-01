@@ -638,7 +638,7 @@ void emul_start() {
   static FATFS fsys;
   SettingsConfigEntry *folder =
       settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
-  char *folderName = "/test";  // MODIFY THIS TO YOUR FOLDER NAME
+  char *folderName = A8_FOLDER;
   if (folder == NULL) {
     DPRINTF("FOLDER not found in the configuration. Using default value\n");
   } else {
@@ -651,6 +651,10 @@ void emul_start() {
             sdcardErr);
   } else {
     DPRINTF("SD card found & initialized\n");
+    // The disks, programs, cartridges and ROMs live here whatever FOLDER
+    // says, so a new card gets both folders on the first start.
+    sdcard_ensureFolder(A8_FOLDER);
+    sdcard_ensureFolder(A8ROMS_FOLDER);
   }
 
   // Initialize the display again (in case the terminal emulator changed it)
