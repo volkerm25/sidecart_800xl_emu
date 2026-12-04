@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.1.2 (2026-12-04) - release
+
+- **Saving and loading a game.** F7 saves the running game's state (the
+  whole Atari: memory, CPU, ANTIC, GTIA, POKEY, PIA, the cartridge's banks)
+  to `/atari8/states/<game>.a8s` on the SD card, one per game; F8 loads it,
+  with the disk that was in drive 1. The state comes from the core's own
+  state saving, with POKEY's random number generator added, so a game runs
+  on from a loaded state exactly as it did. The host test checks that
+  (`A8TEST_STATE=1`).
+- **Picture window.** The ST shows 200 of the 240 lines ANTIC draws. They
+  were always lines 20-219, which cut pictures with a longer display list
+  (Tale of Beta Lyrae's title screen lost most of its bottom row). The
+  window now follows the lines the display list fills with something other
+  than the background, and stays at 20-219 for a normal picture.
+
 ## v0.1.1 (2026-12-01) - release
 
 - **SD card folders.** The app now creates `/atari8` and `/atari8/roms`
