@@ -79,6 +79,28 @@ void a8host_getStats(A8HostStats *stats);
 // not call with the menu open). False if the file could not be written.
 bool a8host_writeDump(const char *path);
 
+// A saved state's file names (in A8_FOLDER), "" for none.
+#define A8HOST_NAME_SIZE 64
+typedef struct {
+  char game[A8HOST_NAME_SIZE];   // the file the game was started from
+  char drive[A8HOST_NAME_SIZE];  // what drive 1 held
+  char cart[A8HOST_NAME_SIZE];   // the cartridge in the slot
+} A8HostStateNames;
+
+// Core 0, menu closed: pause the Atari, write its state (a8state) with the
+// names to the file path, then let it run on. NULL, or why it failed.
+const char *a8host_saveState(const char *path, const A8HostStateNames *names);
+
+// Core 0: the names in the state file path. NULL, or why it cannot be
+// loaded (no such file, not a state, saved on the other machine).
+const char *a8host_readStateNames(const char *path, A8HostStateNames *names);
+
+// Core 0, menu closed: pause the Atari, load the state file path into it,
+// then let it run on from there. The caller puts the drive and the
+// cartridge the names say in place first. NULL, or why it failed; a file
+// that breaks off while loading cold-starts the Atari.
+const char *a8host_loadState(const char *path);
+
 // One row (0..23) of the Atari's text screen (SAVMSC) as ASCII, 40
 // characters plus terminator. Inverse video (the cursor) comes out as '_'.
 void a8host_getScreenRow(int row, char *out);

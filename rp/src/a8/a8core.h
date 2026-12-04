@@ -20,8 +20,8 @@ void Atari_PutByte(uint16 addr, uint8 byte);
 int Atari_PORT(int num);
 void INPUT_Scanline(void);
 
-// Atari800's state saving. The core's *_StateSave/*_StateRead functions
-// call these, but nothing calls those, so they are never linked.
+// Atari800's state saving: the core's *_StateSave/*_StateRead functions
+// call these; a8state.c and a8machine.c provide them for saved states.
 void StateSav_SaveUBYTE(const UBYTE *data, int num);
 void StateSav_SaveUWORD(const UWORD *data, int num);
 void StateSav_SaveINT(const int *data, int num);

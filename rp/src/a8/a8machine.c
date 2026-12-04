@@ -381,6 +381,44 @@ static void inputFrame(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Saved states (a8state): the core's CPU_StateSave and CPU_StateRead call
+// these for the memory: the RAM, the PIA, the cartridge's banks.
+// ---------------------------------------------------------------------------
+
+void MEMORY_StateSave(UBYTE SaveVerbose) {
+  (void)SaveVerbose;
+  StateSav_SaveUBYTE(a8machine_ram, (int)sizeof(a8machine_ram));
+  UBYTE pia[6] = {pactl, pbctl, ddra, ora, ddrb, orb};
+  StateSav_SaveUBYTE(pia, (int)sizeof(pia));
+  int banks[2];
+  UBYTE sic;
+  a8cart_getBanks(&banks[0], &banks[1], &sic);
+  StateSav_SaveINT(banks, 2);
+  StateSav_SaveUBYTE(&sic, 1);
+}
+
+void MEMORY_StateRead(UBYTE SaveVerbose, UBYTE StateVersion) {
+  (void)SaveVerbose;
+  (void)StateVersion;
+  StateSav_ReadUBYTE(a8machine_ram, (int)sizeof(a8machine_ram));
+  UBYTE pia[6];
+  StateSav_ReadUBYTE(pia, (int)sizeof(pia));
+  pactl = pia[0];
+  pbctl = pia[1];
+  ddra = pia[2];
+  ora = pia[3];
+  ddrb = pia[4];
+  orb = pia[5];
+  int banks[2];
+  UBYTE sic;
+  StateSav_ReadINT(banks, 2);
+  StateSav_ReadUBYTE(&sic, 1);
+  optionHoldFrames = 0;
+  buildMap();
+  a8cart_setBanks(banks[0], banks[1], sic);  // maps the cartridge area
+}
+
+// ---------------------------------------------------------------------------
 // Machine
 // ---------------------------------------------------------------------------
 

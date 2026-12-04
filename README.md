@@ -66,6 +66,7 @@ that the Atari runs even without them on the card.
 /atari8/A Cartridge.car
 /atari8/roms/atarixl.rom    the Atari ROMs
 /atari8/roms/ataribas.rom
+/atari8/states/             saved games (F7), made by the app
 ```
 
 - **Disks:** ATR images in single, enhanced and double density. They are
@@ -142,7 +143,23 @@ Keys map to the Atari by the labels of a German ST keyboard: the ST's
 | F4 | the Atari key (inverse video) |
 | F5 | RESET |
 | F6 | power off and on; hold F3 with it to start the XL without BASIC |
+| F7 | save the game's state |
+| F8 | load the saved state |
 | F10 | the file menu |
+
+### Saving and loading a game
+
+**F7** saves the state of the running game: the whole Atari, memory and
+chips, as it is at that moment. **F8** puts it back, and the game goes on
+from there, for instance before a difficult part. Each game has one saved
+state, a file in `/atari8/states` named after the game's file; the next F7
+replaces it. It survives switching off.
+
+A game counts as running once it was started from the file menu (F10).
+F8 puts back the disk that was in drive 1 when the state was saved (the
+second disk of a game, say); a state saved with a cartridge loads only
+while that cartridge is inserted. A message at the top of the picture says
+what happened.
 
 ### Joystick
 

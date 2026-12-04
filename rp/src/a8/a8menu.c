@@ -7,6 +7,11 @@
  * .exe, .car or .rom, sorted by name (case ignored), a page at a time. The
  * names are read when the menu opens, into one heap block that is freed
  * when it closes.
+ *
+ * F7 saves the running game's state to STATE_FOLDER, one file per game
+ * (named after the file the game was started from), and F8 loads it, with
+ * the disk that was in drive 1. A state saved with a cartridge loads only
+ * with that cartridge in the slot.
  */
 
 #include "a8menu.h"
@@ -38,6 +43,8 @@
 #define SC_Q 0x10
 #define SC_RETURN 0x1C
 #define SC_SPACE 0x39
+#define SC_F7 0x41   // save the game's state
+#define SC_F8 0x42   // load it
 #define SC_F10 0x44
 #define SC_UP 0x48
 #define SC_LEFT 0x4B
@@ -51,7 +58,9 @@
 // it shows even when core 1 has stopped; then the frame count stands still.
 #define OVERLAY_REFRESH_MS 200
 #define DUMP_PATH A8_FOLDER "/a8dump.bin"
-#define DUMP_MESSAGE_MS 2000
+#define STATUS_MESSAGE_MS 2000
+#define STATE_FOLDER A8_FOLDER "/states"
+#define STATE_EXTENSION ".a8s"
 
 static bool menuOpen;
 static int fileCount;  // matching files in the folder
@@ -64,8 +73,10 @@ static char message[COLS + 1];
 static bool overlayOn;
 static bool overlayShown;
 static absolute_time_t overlayNext;
-static char dumpMessage[COLS + 1];
-static absolute_time_t dumpMessageUntil;
+static char statusMessage[COLS + 1];  // shown over the picture a while
+static absolute_time_t statusMessageUntil;
+// The file the running game was started from, "" for none (BASIC).
+static char gameName[A8HOST_NAME_SIZE];
 
 static bool hasExtension(const char *name, const char *ext) {
   size_t n = strlen(name);
@@ -206,9 +217,11 @@ static void bootSelected(bool withBasic) {
     render();
     const char *error = a8host_insertCartridge(name);
     if (error != NULL) {
+      gameName[0] = '\0';
       snprintf(message, sizeof(message), "%.38s", error);
       return;
     }
+    snprintf(gameName, sizeof(gameName), "%s", name);
     closeMenu();
     return;
   }
@@ -218,6 +231,7 @@ static void bootSelected(bool withBasic) {
     snprintf(message, sizeof(message), "%.38s", error);
     return;
   }
+  snprintf(gameName, sizeof(gameName), "%s", name);
   a8host_boot(withBasic);
   closeMenu();
 }
@@ -239,12 +253,72 @@ static void insertSelected(void) {
   closeMenu();
 }
 
+static void showStatus(const char *text) {
+  snprintf(statusMessage, sizeof(statusMessage), "%.40s", text);
+  statusMessageUntil = make_timeout_time_ms(STATUS_MESSAGE_MS);
+  overlayShown = false;  // redraw now
+}
+
 static void writeDump(void) {
   bool ok = a8host_writeDump(DUMP_PATH);
-  snprintf(dumpMessage, sizeof(dumpMessage), "%s " DUMP_PATH,
-           ok ? "Dump saved:" : "Dump FAILED:");
-  dumpMessageUntil = make_timeout_time_ms(DUMP_MESSAGE_MS);
-  overlayShown = false;  // redraw now
+  showStatus(ok ? "Dump saved: " DUMP_PATH : "Dump FAILED: " DUMP_PATH);
+}
+
+static void statePath(char *path, size_t size) {
+  snprintf(path, size, STATE_FOLDER "/%s" STATE_EXTENSION, gameName);
+}
+
+static void saveState(void) {
+  if (gameName[0] == '\0') {
+    showStatus("Start a game with F10 to save it");
+    return;
+  }
+  A8HostStateNames names;
+  memset(&names, 0, sizeof(names));
+  const char *drive = a8media_name();
+  const char *cart = a8cartstore_name();
+  snprintf(names.game, sizeof(names.game), "%s", gameName);
+  snprintf(names.drive, sizeof(names.drive), "%s", drive ? drive : "");
+  snprintf(names.cart, sizeof(names.cart), "%s", cart ? cart : "");
+  f_mkdir(STATE_FOLDER);  // there already: FR_EXIST
+  char path[sizeof(STATE_FOLDER) + A8HOST_NAME_SIZE + 8];
+  statePath(path, sizeof(path));
+  const char *error = a8host_saveState(path, &names);
+  showStatus(error ? error : "State saved (F8 loads it)");
+}
+
+static void loadState(void) {
+  if (gameName[0] == '\0') {
+    showStatus("Start the game with F10 first");
+    return;
+  }
+  char path[sizeof(STATE_FOLDER) + A8HOST_NAME_SIZE + 8];
+  statePath(path, sizeof(path));
+  A8HostStateNames names;
+  const char *error = a8host_readStateNames(path, &names);
+  if (error != NULL) {
+    showStatus(error);
+    return;
+  }
+  const char *cart = a8cartstore_name();
+  if (strcmp(names.cart, cart ? cart : "") != 0) {
+    showStatus("Saved with another cartridge");
+    return;
+  }
+  // The disk the game had in drive 1 then (the second disk, say).
+  const char *drive = a8media_name();
+  if (names.drive[0] != '\0' &&
+      (drive == NULL || strcmp(names.drive, drive) != 0)) {
+    a8host_setPaused(true);
+    error = a8media_mount(names.drive);
+    a8host_setPaused(false);
+    if (error != NULL) {
+      showStatus(error);
+      return;
+    }
+  }
+  error = a8host_loadState(path);
+  showStatus(error ? error : "State loaded");
 }
 
 // Rows: frame count and 6502 registers; the bytes at the PC, the slowest
@@ -252,9 +326,9 @@ static void writeDump(void) {
 // line, drive 1's sector reads and XEX segments; POKEY's sound registers.
 static void updateOverlay(void) {
   bool message =
-      dumpMessage[0] != '\0' &&
-      absolute_time_diff_us(get_absolute_time(), dumpMessageUntil) > 0;
-  if (!message) dumpMessage[0] = '\0';
+      statusMessage[0] != '\0' &&
+      absolute_time_diff_us(get_absolute_time(), statusMessageUntil) > 0;
+  if (!message) statusMessage[0] = '\0';
   if ((!overlayOn && !message) || menuOpen) {
     if (overlayShown && !menuOpen) a8video_setOverlay(NULL, 0);
     overlayShown = false;
@@ -281,9 +355,9 @@ static void updateOverlay(void) {
            "AUDF %02X %02X %02X %02X AUDC %02X %02X %02X %02X %02X",
            st.audf[0], st.audf[1], st.audf[2], st.audf[3], st.audc[0],
            st.audc[1], st.audc[2], st.audc[3], st.audctl);
-  const char *rows[5] = {text[0], text[1], text[2], text[3], dumpMessage};
+  const char *rows[5] = {text[0], text[1], text[2], text[3], statusMessage};
   if (!overlayOn) {
-    a8video_setOverlay(&rows[4], 1);  // just the dump message
+    a8video_setOverlay(&rows[4], 1);  // just the message
   } else {
     a8video_setOverlay(rows, message ? 5 : 4);
   }
@@ -298,6 +372,10 @@ static void handleKey(const A8InputKey *key) {
       overlayOn = !overlayOn;
     } else if (key->scancode == SC_KEYPAD_CLOSE) {
       writeDump();
+    } else if (key->scancode == SC_F7) {
+      saveState();
+    } else if (key->scancode == SC_F8) {
+      loadState();
     }
     return;
   }
@@ -331,6 +409,7 @@ static void handleKey(const A8InputKey *key) {
     case SC_E:
       a8media_eject();
       a8host_ejectCartridge();
+      gameName[0] = '\0';
       snprintf(message, sizeof(message), "Drive empty, cartridge out at R.");
       break;
     case SC_R:

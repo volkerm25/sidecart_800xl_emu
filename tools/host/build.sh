@@ -14,7 +14,7 @@ cmake -DMCUME_SOURCE="$CORE/cpu.c" -DMCUME_PATCHED="$OUT/build/cpu.c" \
 SRC="$OUT/build/cpu.c $CORE/antic.c $CORE/gtia.c $CORE/pokey.c \
      $ROOT/rp/src/a8/a8machine.c $ROOT/rp/src/a8/a8sio.c \
      $ROOT/rp/src/a8/a8sound.c $ROOT/rp/src/a8/a8cart.c \
-     $ROOT/rp/src/a8/a8lines.c $OUT/a8test.c"
+     $ROOT/rp/src/a8/a8lines.c $ROOT/rp/src/a8/a8state.c $OUT/a8test.c"
 CFLAGS="-O2 -w -DA8_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -I$ROOT/rp/src/a8 -I$CORE -include $ROOT/rp/src/a8/a8core.h"
 ${CC:-gcc} $CFLAGS -o "$OUT/a8test" $SRC
 ${CC:-gcc} $CFLAGS -DA8TEST_OS_XL -o "$OUT/a8test-xl" $SRC

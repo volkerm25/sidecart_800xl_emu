@@ -29,6 +29,7 @@
 #include "a8media.h"
 #include "a8sio.h"
 #include "a8sound.h"
+#include "a8state.h"
 #include "a8window.h"
 #include "pokey.h"
 #include "antic.h"
@@ -154,6 +155,61 @@ static bool insertCartridge(const char *name) {
   return true;
 }
 
+// With A8TEST_STATE set: save the state, run STATE_FRAMES frames and note
+// the picture and the RAM, cold-start and run on a while, load the state,
+// run the frames again and compare. Any difference is something the state
+// leaves out.
+#define STATE_FRAMES 200
+static uint8_t stateBuffer[0x12000];
+static unsigned statePos;
+
+static bool stateWrite(void *data, unsigned size) {
+  if (statePos + size > sizeof(stateBuffer)) return false;
+  memcpy(stateBuffer + statePos, data, size);
+  statePos += size;
+  return true;
+}
+
+static bool stateRead(void *data, unsigned size) {
+  if (statePos + size > sizeof(stateBuffer)) return false;
+  memcpy(data, stateBuffer + statePos, size);
+  statePos += size;
+  return true;
+}
+
+static void stateTest(void) {
+  static uint8_t frameAfter[240][320];
+  static uint8_t ramAfter[0x10000];
+  statePos = 0;
+  bool saved = a8state_save(stateWrite);
+  unsigned size = statePos;
+  for (int i = 0; i < STATE_FRAMES; i++) a8machine_frame();
+  memcpy(frameAfter, frame, sizeof(frame));
+  memcpy(ramAfter, a8machine_ram, sizeof(ramAfter));
+  uint16_t pcAfter = CPU_regPC;
+  // Something else in between, as when a state is loaded later.
+  a8sio_reset();
+  a8machine_coldStart();
+  for (int i = 0; i < 100; i++) a8machine_frame();
+  statePos = 0;
+  bool loaded = a8state_load(stateRead);
+  bool sameSize = statePos == size;
+  for (int i = 0; i < STATE_FRAMES; i++) a8machine_frame();
+  int frameDiff = 0;
+  for (int y = 0; y < 240; y++) {
+    if (memcmp(frame[y], frameAfter[y], 320) != 0) frameDiff++;
+  }
+  int ramDiff = 0;
+  for (unsigned a = 0; a < sizeof(ramAfter); a++) {
+    if (ramAfter[a] != a8machine_ram[a]) ramDiff++;
+  }
+  printf("state: %u bytes, save %s, load %s%s; after %d frames: "
+         "%d lines and %d RAM bytes differ, PC %04X/%04X\n",
+         size, saved ? "ok" : "FAILED", loaded ? "ok" : "FAILED",
+         sameSize ? "" : " (size differs)", STATE_FRAMES, frameDiff,
+         ramDiff, pcAfter, CPU_regPC);
+}
+
 int main(int argc, char **argv) {
   int count = argc > 1 ? atoi(argv[1]) : 300;
   const char *ppm = argc > 2 ? argv[2] : "a8test.ppm";
@@ -186,6 +242,7 @@ int main(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &t0);
   for (int i = 0; i < count; i++) a8machine_frame();
   clock_gettime(CLOCK_MONOTONIC, &t1);
+  if (getenv("A8TEST_STATE") != NULL) stateTest();
   double s = (double)(t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9;
 
   printf("%s, %lu frames in %.3f s = %.0f fps (host)\n",

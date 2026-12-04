@@ -165,6 +165,32 @@ void a8cart_reset(void) {
   }
 }
 
+// The bank that shows as p, or -1. Banks that share a slot (repeated
+// banks) show the same bytes, so the first of them will do.
+static int bankOf(const uint8_t *p) {
+  if (info == NULL || p == NULL) return -1;
+  for (uint32_t b = 0; b <= bankMask; b++) {
+    if (bank8k(b) == p) return (int)b;
+  }
+  return -1;
+}
+
+void a8cart_getBanks(int *at8000, int *atA000, uint8_t *sic) {
+  *at8000 = bankOf(a8cart_8000);
+  *atA000 = bankOf(a8cart_a000);
+  *sic = sicRegister;
+}
+
+void a8cart_setBanks(int at8000, int atA000, uint8_t sic) {
+  sicRegister = sic;
+  if (info == NULL) {
+    show(NULL, NULL);
+    return;
+  }
+  show((at8000 >= 0) ? bank8k((uint32_t)at8000) : NULL,
+       (atA000 >= 0) ? bank8k((uint32_t)atA000) : NULL);
+}
+
 // What an access (read or write) to $D5xx switches.
 static void access(uint8_t low) {
   switch (info->kind) {

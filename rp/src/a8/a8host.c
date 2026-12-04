@@ -21,6 +21,7 @@
 #include "a8roms.h"
 #include "a8sio.h"
 #include "a8sound.h"
+#include "a8state.h"
 #include "a8video.h"
 #include "a8window.h"
 #include "antic.h"
@@ -320,6 +321,115 @@ bool a8host_writeDump(const char *path) {
   }
   a8host_setPaused(false);
   return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Saved states: a header, then the state as a8state writes it.
+// ---------------------------------------------------------------------------
+
+#define STATE_MAGIC "A8STATE1"
+
+typedef struct {
+  char magic[8];
+  uint32_t machine;  // A8MACHINE_*
+  uint32_t size;     // bytes after the header
+  A8HostStateNames names;
+} StateHeader;
+
+static FIL *stateFile;
+static uint32_t stateBytes;
+
+static bool stateCount(void *data, unsigned size) {
+  (void)data;
+  stateBytes += size;
+  return true;
+}
+
+static bool stateWrite(void *data, unsigned size) {
+  UINT done = 0;
+  return f_write(stateFile, data, size, &done) == FR_OK && done == size;
+}
+
+static bool stateRead(void *data, unsigned size) {
+  UINT done = 0;
+  return f_read(stateFile, data, size, &done) == FR_OK && done == size;
+}
+
+const char *a8host_saveState(const char *path, const A8HostStateNames *names) {
+  StateHeader header;
+  memset(&header, 0, sizeof(header));
+  memcpy(header.magic, STATE_MAGIC, sizeof(header.magic));
+  header.machine = (uint32_t)roms.machine;
+  header.names = *names;
+  FIL file;
+  if (f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
+    return "Cannot create the state file";
+  }
+  a8host_setPaused(true);
+  stateBytes = 0;
+  a8state_save(stateCount);
+  header.size = stateBytes;
+  stateFile = &file;
+  bool ok = stateWrite(&header, sizeof(header)) && a8state_save(stateWrite);
+  a8host_setPaused(false);
+  ok = (f_close(&file) == FR_OK) && ok;
+  if (!ok) {
+    f_unlink(path);  // a broken state is worse than none
+    return "Cannot write the state file";
+  }
+  return NULL;
+}
+
+// Open path and read its header; on success the file stays open.
+static const char *openState(const char *path, FIL *file,
+                             StateHeader *header) {
+  FRESULT result = f_open(file, path, FA_READ);
+  if (result == FR_NO_FILE) return "No saved state for this game";
+  if (result != FR_OK) return "Cannot open the state file";
+  stateFile = file;
+  if (!stateRead(header, sizeof(*header)) ||
+      memcmp(header->magic, STATE_MAGIC, sizeof(header->magic)) != 0 ||
+      f_size(file) != sizeof(*header) + header->size) {
+    f_close(file);
+    return "Not a saved state";
+  }
+  if (header->machine != (uint32_t)roms.machine) {
+    f_close(file);
+    return "State saved on the other Atari";
+  }
+  header->names.game[A8HOST_NAME_SIZE - 1] = '\0';
+  header->names.drive[A8HOST_NAME_SIZE - 1] = '\0';
+  header->names.cart[A8HOST_NAME_SIZE - 1] = '\0';
+  return NULL;
+}
+
+const char *a8host_readStateNames(const char *path, A8HostStateNames *names) {
+  FIL file;
+  StateHeader header;
+  const char *error = openState(path, &file, &header);
+  if (error != NULL) return error;
+  f_close(&file);
+  *names = header.names;
+  return NULL;
+}
+
+const char *a8host_loadState(const char *path) {
+  FIL file;
+  StateHeader header;
+  const char *error = openState(path, &file, &header);
+  if (error != NULL) return error;
+  stateBytes = 0;
+  a8state_save(stateCount);  // the size this build reads
+  if (stateBytes != header.size) {
+    f_close(&file);
+    return "State from another version";
+  }
+  a8host_setPaused(true);
+  bool ok = a8state_load(stateRead);
+  if (!ok) bootRequested = BOOT_WITH_BASIC;  // half a state will not run
+  a8host_setPaused(false);
+  f_close(&file);
+  return ok ? NULL : "State file broken, Atari restarted";
 }
 
 // Atari internal screen codes to ASCII: 0x00-0x3F are ' '..'_', 0x60-0x7F

@@ -56,6 +56,11 @@ int a8cart_type(void);
 // Core 1, at the cold start: banks as at power-on.
 void a8cart_reset(void);
 
+// Core 1 stopped, for a saved state: the banks that show at $8000 and $A000
+// (-1 for none) and the SIC! register; and putting them back.
+void a8cart_getBanks(int *at8000, int *atA000, uint8_t *sic);
+void a8cart_setBanks(int at8000, int atA000, uint8_t sic);
+
 // Core 1: a read or write in $D500-$D5FF. Reads return what the cartridge
 // answers ($FF when nothing does).
 uint8_t a8cart_read(uint16_t addr);
