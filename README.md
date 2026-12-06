@@ -14,8 +14,13 @@ but not all; the [limits](#what-does-not-work-yet) below say why.
 
 - A SidecarTridge Multi-device with the Booster firmware and an SD card.
 - An Atari ST, STE, Mega ST or Mega STE with a **colour monitor**. The
-  Atari picture uses the ST's low resolution (320 × 200, 16 colours). The
+  Atari picture uses the ST's low resolution (320 pixels, 16 colours). The
   app uses only what a plain ST has, so no STE features are needed.
+  At 50 Hz the ST shows all 240 lines of the Atari picture: the app opens
+  the ST's bottom border for the 40 lines below its usual 200. The
+  picture therefore reaches lower than the desktop does; if it sits too
+  low, adjust the monitor's vertical position. At 60 Hz the ST shows the
+  middle 200 lines.
 - A joystick in the ST's joystick port (port 1, not the mouse port).
 - The **Atari ROMs**: the 800XL operating system (16 KB, `atarixl.rom`)
   and, if you want BASIC, Atari BASIC (8 KB, `ataribas.rom`). They are

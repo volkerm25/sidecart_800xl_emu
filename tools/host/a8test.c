@@ -2,8 +2,7 @@
  * File: a8test.c
  * Description: Host (Linux PC) test of the Atari core as the firmware builds
  * it: MCUME pico800's CPU (patched as in the firmware), ANTIC, GTIA and
- * POKEY with rp/src/a8/a8machine.c, a8sio.c, a8sound.c, a8cart.c and
- * a8lines.c (the 200 lines the ST would show). Runs a number of frames as
+ * POKEY with rp/src/a8/a8machine.c, a8sio.c, a8sound.c and a8cart.c. Runs a number of frames as
  * fast as it can, then prints the speed, the CPU state and the Atari's text
  * screen, and writes the last frame as a PPM picture. With a file (ATR or
  * XEX) it boots that, without BASIC, as the firmware's menu does; a CAR or
@@ -24,7 +23,6 @@
 #include <time.h>
 
 #include "a8cart.h"
-#include "a8lines.h"
 #include "a8machine.h"
 #include "a8media.h"
 #include "a8sio.h"
@@ -55,13 +53,11 @@ void emu_printf(const char *text) { (void)text; }
 void emu_DrawLinePal16(unsigned char *VBuf, int width, int height, int line) {
   (void)height;
   if (line >= 0 && line < 240) memcpy(frame[line], VBuf, (size_t)width);
-  a8lines_line(line, VBuf);
 }
 
 uint8_t a8test_window[0x10000];
 
 void emu_DrawVsync(void) {
-  a8lines_frameEnd();
   a8sound_frame();
   frames++;
 }
@@ -255,8 +251,6 @@ int main(int argc, char **argv) {
       (uint16_t)(a8machine_peek(0x58) | (a8machine_peek(0x59) << 8));
   printf("SAVMSC %04X  sector reads %u  XEX segments %u\n", savmsc,
          (unsigned)a8sio_sectorReads(), (unsigned)a8sio_xexSegments());
-  printf("ST window: ANTIC lines %d-%d\n", a8lines_first(),
-         a8lines_first() + A8WINDOW_LINES - 1);
   const volatile uint16_t *ym = A8WINDOW_WORDS(A8WINDOW_YM_OFFSET);
   printf("POKEY AUDF %02X %02X %02X %02X AUDC %02X %02X %02X %02X AUDCTL %02X\n",
          POKEY_AUDF[0], POKEY_AUDF[1], POKEY_AUDF[2], POKEY_AUDF[3],

@@ -58,9 +58,10 @@ static uint8_t slotPixels[A8VIDEO_SLOTS][LINE_PIXELS];
 static volatile bool slotBusy[A8VIDEO_SLOTS];
 static unsigned nextSlot;  // core 1 only
 
-// Text drawn over the picture (a8video_setText) covers the top textLines
-// lines; the converter leaves them alone. The font is the OS ROM's.
-static volatile int textLines;
+// Text drawn over the picture covers lines textFirst..textEnd-1; the
+// converter leaves them alone. The font is the OS ROM's.
+static volatile int textFirst;
+static volatile int textEnd;
 static const uint8_t *font;
 
 // 8-bit channel to 3 bits, rounded.
@@ -213,7 +214,7 @@ void a8video_init(void) {
 }
 
 static void __not_in_flash_func(convertLine)(int line, const uint8_t *pixels) {
-  if (line < textLines) return;
+  if (line >= textFirst && line < textEnd) return;
   volatile uint16_t *dst =
       A8WINDOW_WORDS(A8WINDOW_SCREEN_OFFSET + line * A8WINDOW_LINE_BYTES);
   uint16_t changed = 0;
@@ -266,24 +267,40 @@ static void drawText(const char *const rows[], int count, int invertRow,
   if (rows == NULL || count <= 0 || font == NULL) {
     // The converter redraws the lines, and stamps them since they differ;
     // the next frame's palette replaces the text colours.
-    textLines = 0;
+    textFirst = 0;
+    textEnd = 0;
     return;
   }
-  if (count > A8WINDOW_LINES / 8) count = A8WINDOW_LINES / 8;
-  textLines = count * 8;
+  const int maxRows = (A8WINDOW_LINES - 2 * A8VIDEO_TEXT_TOP) / 8;
+  if (count > maxRows) count = maxRows;
   volatile uint16_t *stamps = A8WINDOW_WORDS(A8WINDOW_STAMPS_OFFSET);
   volatile uint16_t *palette = A8WINDOW_WORDS(A8WINDOW_PALETTE_OFFSET);
   uint32_t irq = save_and_disable_interrupts();
   if (menuColours) {
+    // The whole picture: the lines around the text in colour 0.
+    textFirst = 0;
+    textEnd = A8WINDOW_LINES;
     palette[0] = TEXT_BACKGROUND;
     palette[1] = TEXT_FOREGROUND;
+    for (int line = 0; line < A8WINDOW_LINES; line++) {
+      if (line >= A8VIDEO_TEXT_TOP && line < A8VIDEO_TEXT_TOP + count * 8) {
+        continue;
+      }
+      volatile uint16_t *dst =
+          A8WINDOW_WORDS(A8WINDOW_SCREEN_OFFSET + line * A8WINDOW_LINE_BYTES);
+      for (int i = 0; i < A8WINDOW_LINE_BYTES / 2; i++) dst[i] = 0;
+      stamps[line] = renderingFrame;
+    }
+  } else {
+    textFirst = A8VIDEO_TEXT_TOP;
+    textEnd = A8VIDEO_TEXT_TOP + count * 8;
   }
   for (int row = 0; row < count; row++) {
     const char *text = rows[row] ? rows[row] : "";
     size_t len = strlen(text);
     uint8_t invert = (row == invertRow) ? 0xFF : 0x00;
     for (int y = 0; y < 8; y++) {
-      int line = row * 8 + y;
+      int line = A8VIDEO_TEXT_TOP + row * 8 + y;
       volatile uint16_t *dst =
           A8WINDOW_WORDS(A8WINDOW_SCREEN_OFFSET + line * A8WINDOW_LINE_BYTES);
       for (int group = 0; group < 20; group++) {

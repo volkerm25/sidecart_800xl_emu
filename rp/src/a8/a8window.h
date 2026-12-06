@@ -4,10 +4,10 @@
  * reads at $FA0000 + offset. Mirrored in target/atarist/src/userfw.s.
  * License: GPL v3
  *
- *   SCREEN   32000 B  the Atari picture (320x200) as an ST low-res screen
+ *   SCREEN   38400 B  the Atari picture (320x240) as an ST low-res screen
  *   FRAME        2 B  number of the last finished frame (counts up, wraps)
  *   PALETTE     32 B  the 16 ST palette words for that frame
- *   STAMPS     400 B  per line: number of the frame that last changed it
+ *   STAMPS     480 B  per line: number of the frame that last changed it
  *   YM          12 B  YM2149 registers 0..11, written by the ST every VBL
  *   QUIT         2 B  counts the requests to leave the viewer
  *   BOOT_ID      2 B  a number the RP picks at each boot, never 0
@@ -34,7 +34,7 @@ extern uint8_t a8test_window[];
 #define A8WINDOW_BASE ((uint8_t *)&__rom_in_ram_start__)
 #endif
 
-#define A8WINDOW_LINES 200
+#define A8WINDOW_LINES 240  // all the lines ANTIC renders
 #define A8WINDOW_LINE_BYTES 160
 #define A8WINDOW_SCREEN_SIZE (A8WINDOW_LINES * A8WINDOW_LINE_BYTES)
 

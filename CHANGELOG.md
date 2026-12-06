@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **The whole picture.** At 50 Hz the ST now shows all 240 lines ANTIC
+  draws instead of 200: the viewer opens the ST's bottom border with MFP
+  Timer B and a short switch to 60 Hz at the end of the Shifter's last
+  line. Pictures with a long display list are complete again, without
+  the window that followed them, and the picture shows the Atari's border
+  above and below as a TV does. At 60 Hz the ST shows lines 20-219. The
+  file menu and the status messages start at line 20, so they are whole
+  at both rates. The viewer needs 82 KB of the ST's memory (35 KB before)
+  for two screens of 248 lines; TOS's screen has no room below it.
+
 ## v0.1.2 (2026-12-04) - release
 
 - **Saving and loading a game.** F7 saves the running game's state (the

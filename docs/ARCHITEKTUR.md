@@ -184,6 +184,31 @@ Veröffentlichung von Maschine/TOS (innerhalb 15 s).
 Gemessen (Gerät): `test.car`, Bellum (AtariMax 128), Ultima II–IV, Hawkquest, Drelbs, Caverns of
 Callisto (AtariMax 1 MB), Wonderboy (MegaCart 1 MB) laufen; 49,8 fps, 56 % Last bei Bellum.
 
+### Ganzes Bild: 240 Zeilen mit unterem ST-Rand (2026-12-06)
+
+Der ST zeigt bei 50 Hz alle 240 Zeilen, die ANTIC liefert; das Fenster mit 200 Zeilen, das der
+Display-Liste folgte (`a8lines.c`), ist entfallen.
+- **Unterer Rand:** MFP Timer B (Event-Count, zählt die vom Shifter angezeigten Zeilen) löst am
+  Ende von Zeile 198 aus, scharf gemacht im VBL-Queue-Eintrag. Der Handler (IPL 7) wartet, bis
+  das Low-Byte des Videozählers (`$FFFF8209`) 0 ist: die Bildschirme liegen auf 256-Byte-Grenzen,
+  Zeile 199 endet bei `$7D00`, und ab dem Ende von Zeile 198 ist das das erste Mal. Dann 60 Hz,
+  26 NOPs, 50 Hz.
+- **Gemessen** (ST, NEC-LCD, Testmuster): 245 Zeilen sichtbar. Der Shifter prüft das Bildende um
+  Takt ~500 der Zeile: mit 12 NOPs blieb der Rand in vielen Frames bzw. ganz zu, mit 26 in
+  keinem. Ein aus dem Basisregister im VBL berechnetes Zielwort für den Zähler verpasste
+  gelegentlich Frames (die Hauptschleife setzt den nächsten Bildschirm, bevor der Shifter
+  nachlädt); das Low-Byte braucht das Basisregister nicht.
+- **Fenster** 240 × 160 Byte + 480 Byte Stempel, endet bei `$FABB12`. Der Viewer hat zwei eigene
+  Bildschirme mit je 8 leeren Zeilen darunter (der Shifter zeigt bis zum VBlank weiter; hinter
+  TOS' Bildschirm ist kein Platz), 82 KB Block. Volle Kopie ~23 ms.
+- **60 Hz:** kein Rand, der Viewer kopiert die Zeilen 20–219. Text (F10-Menü, Meldungen,
+  Status-Overlay) beginnt deshalb bei Zeile 20; das Menü färbt die Zeilen darum dunkelblau.
+- Das Bild sitzt 20 Zeilen tiefer als vorher (der obere Rand bleibt). Den oberen Rand zu öffnen
+  (~29 Zeilen) bräuchte eine abgezählte Warteschleife ab dem VBL, weil Timer B dort nichts
+  zählt.
+- Timer B ist damit belegt; DLI-Farben per Timer B (Phasenplan Punkt 8) müssten sich ihn teilen.
+- Gemessen: Spiele bei 50 fps, WORST 12.929 µs; `.data` endet bei `0x20003C60`.
+
 ## 1. Konzept (gleich wie beim C64)
 
 - Der **RP2040** der Cartridge emuliert den Rechner: core 1 rechnet den Atari (CPU, ANTIC,
