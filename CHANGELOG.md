@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.3 (2026-12-06) - release
 
 - **The whole picture.** At 50 Hz the ST now shows all 240 lines ANTIC
   draws instead of 200: the viewer opens the ST's bottom border with MFP
