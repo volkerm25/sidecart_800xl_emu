@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.0 (2026-12-16) - release
+
+- **Version 1.0.0.** The emulator is the same as in v0.1.3, which was
+  tested at length on the ST. The README describes the installation from
+  the store without the Testing channel.
+
 ## v0.1.3 (2026-12-06) - release
 
 - **The whole picture.** At 50 Hz the ST now shows all 240 lines ANTIC
