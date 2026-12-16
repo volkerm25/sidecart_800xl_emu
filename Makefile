@@ -27,15 +27,18 @@ RP_VOLTAGE ?= VREG_VOLTAGE_1_15
 export RP_CLOCK_KHZ RP_VOLTAGE A8_ROMS_IN_RAM
 
 ## Release build of the app itself: its UUID, the clock and voltage the
-## emulator needs. Leaves dist/$(APP_UUID).uf2, named as it goes into the
-## SD card's /apps folder, and dist/$(APP_UUID).json. (The release workflow
-## runs build.sh itself and keeps the version in the name.)
+## emulator needs. release-build leaves dist/$(APP_UUID)-$(VERSION).uf2 and
+## dist/$(APP_UUID).json, as the release workflow publishes them (the
+## JSON's download link carries the version). release then names the UF2
+## as it goes into the SD card's /apps folder: dist/$(APP_UUID).uf2.
 APP_UUID = 13a10429-2939-457a-a284-c996cfc519c5
-.PHONY: release
-release:
+.PHONY: release release-build
+release: release-build
+	mv dist/$(APP_UUID)-$(VERSION).uf2 dist/$(APP_UUID).uf2
+
+release-build:
 	RP_CLOCK_KHZ=250000 RP_VOLTAGE=VREG_VOLTAGE_1_15 \
 	PICO_TOOLCHAIN_PATH=$(PICO_TOOLCHAIN_PATH) ./build.sh pico_w release $(APP_UUID)
-	mv dist/$(APP_UUID)-$(VERSION).uf2 dist/$(APP_UUID).uf2
 
 .PHONY: build deploy upload launch
 build:
