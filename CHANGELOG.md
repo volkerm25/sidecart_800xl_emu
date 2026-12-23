@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.2 (2026-12-23) - release
+
+- **The bottom border no longer closes for a frame.** About every 20 s
+  the lowest lines vanished for one frame. TOS's 200 Hz clock held up the
+  interrupt that opens the border, and so could a key or joystick
+  movement; both now let it through. Tested on an STE.
+
 ## v1.0.1 (2026-12-23) - release
 
 - **No flicker on an STE.** On an STE the picture flickered. To open the

@@ -199,6 +199,11 @@ Display-Liste folgte (`a8lines.c`), ist entfallen.
   verrutschen um ein Wort, auf dem STE flackerte das Bild. Mit 22 NOPs ist es Takt 4–24.
   Findet der Handler das Low-Byte schon beim ersten Lesen 0, hat ihn ein anderer Interrupt
   aufgehalten, und der Rand bleibt in diesem Bild zu. Auf ST und STE geprüft.
+- **Timer C (v1.0.2):** Das geschah etwa alle 19 s: Der Timer-C-Handler von TOS (200 Hz, jeder
+  vierte Tick lang: GEM-Timer, Sound, Tastenwiederholung) läuft auf IPL 6 und hält Timer B auf;
+  bei 50,05 Hz gegen 50 Hz traf dieser Tick so oft Zeile 199, und der untere Rand fehlte ein
+  Bild lang. Solange der Viewer Timer B hat, senkt eine Weiterleitung am Timer-C-Vektor auf
+  IPL 5, ebenso der Tastatur-Handler. Timer B steht in der Rangfolge des MFP über beiden.
 - **Gemessen** (ST, NEC-LCD, Testmuster): 245 Zeilen sichtbar. Der Shifter prüft das Bildende um
   Takt ~500 der Zeile: mit 12 NOPs blieb der Rand in vielen Frames bzw. ganz zu, mit 26 in
   keinem. Ein aus dem Basisregister im VBL berechnetes Zielwort für den Zähler verpasste
