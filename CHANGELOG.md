@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.1 (2026-12-23) - release
+
+- **No flicker on an STE.** On an STE the picture flickered. To open the
+  bottom border the viewer switches to 60 Hz for a moment, and on an STE
+  that could last into the next line, which leaves the ST's four bitplanes
+  one word apart. The switch is now shorter, and a frame in which the
+  viewer comes too late keeps its bottom border closed. Tested on an ST and
+  an STE.
+
 ## v1.0.0 (2026-12-16) - release
 
 - **Version 1.0.0.** The emulator is the same as in v0.1.3, which was

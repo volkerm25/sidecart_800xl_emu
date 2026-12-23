@@ -192,7 +192,13 @@ Display-Liste folgte (`a8lines.c`), ist entfallen.
   Ende von Zeile 198 aus, scharf gemacht im VBL-Queue-Eintrag. Der Handler (IPL 7) wartet, bis
   das Low-Byte des Videozählers (`$FFFF8209`) 0 ist: die Bildschirme liegen auf 256-Byte-Grenzen,
   Zeile 199 endet bei `$7D00`, und ab dem Ende von Zeile 198 ist das das erste Mal. Dann 60 Hz,
-  26 NOPs, 50 Hz.
+  22 NOPs, 50 Hz (bis v1.0.0 26 NOPs, siehe unten).
+- **STE (v1.0.1):** Die 60 Hz müssen vor dem Beginn der nächsten Zeile vorbei sein, bei 60 Hz
+  etwa Takt 52, beim STE schon Takt 36. Mit 26 NOPs endeten sie nach der Rechnung bei Takt
+  20–40 der nächsten Zeile; der Shifter holt diese Zeile dann 2 Byte länger, die Bitplanes
+  verrutschen um ein Wort, auf dem STE flackerte das Bild. Mit 22 NOPs ist es Takt 4–24.
+  Findet der Handler das Low-Byte schon beim ersten Lesen 0, hat ihn ein anderer Interrupt
+  aufgehalten, und der Rand bleibt in diesem Bild zu. Auf ST und STE geprüft.
 - **Gemessen** (ST, NEC-LCD, Testmuster): 245 Zeilen sichtbar. Der Shifter prüft das Bildende um
   Takt ~500 der Zeile: mit 12 NOPs blieb der Rand in vielen Frames bzw. ganz zu, mit 26 in
   keinem. Ein aus dem Basisregister im VBL berechnetes Zielwort für den Zähler verpasste
