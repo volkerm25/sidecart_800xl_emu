@@ -524,8 +524,10 @@ wait_vbl:
 ; in rp/src/a8/a8input.h); the mouse buttons in a mouse packet's header,
 ; where the joystick port's fire button arrives, go to scancode bit 0;
 ; other packet bytes are skipped. MIDI bytes are
-; dropped. TOS runs the MFP in software end-of-interrupt mode. While
-; V_PASS is set, TOS's handler takes the interrupt instead.
+; dropped. TOS runs the MFP in software end-of-interrupt mode, so the
+; ACIA's in-service bit keeps the handler from being entered again; at
+; IPL 5 Timer B, which opens the bottom border, can still interrupt it.
+; While V_PASS is set, TOS's handler takes the interrupt instead.
 irq_start:
 	move.l	a0, -(sp)
 	lea	irq_vars(pc), a0
@@ -537,6 +539,7 @@ irq_start:
 	rts				; on to TOS's handler, which returns with rte
 .own:
 	move.l	(sp)+, a0
+	move.w	#$2500, sr		; Timer B may interrupt this
 	movem.l	d0-d2/a0, -(sp)
 	lea	irq_vars(pc), a0
 .next:
