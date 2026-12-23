@@ -151,6 +151,7 @@ PALETTE_REGS		equ $ffff8240
 SYNC_MODE		equ $ffff820a		; bit 1: 50 Hz
 VIDEO_COUNT_LOW		equ $ffff8209		; video counter, low byte
 TIMERB_VECTOR		equ $120
+TIMERC_VECTOR		equ $114
 MFP_IERA		equ $fffffa07
 MFP_IPRA		equ $fffffa0b
 MFP_ISRA		equ $fffffa0f
@@ -639,6 +640,10 @@ ovs_start:
 	move.b	MFP_IMRA.w, ST_OLD_IMRA(a4)
 	lea	ovs_timerb(pc), a0
 	move.l	a0, TIMERB_VECTOR.w
+	lea	ovs_old_timerc(pc), a0
+	move.l	TIMERC_VECTOR.w, (a0)
+	lea	ovs_timerc(pc), a0
+	move.l	a0, TIMERC_VECTOR.w
 	bset	#0, MFP_IERA.w
 	bset	#0, MFP_IMRA.w
 	st	ST_OVS(a4)
@@ -667,6 +672,7 @@ ovs_stop:
 	and.b	#1, d0
 	or.b	d0, MFP_IMRA.w
 	move.l	ST_OLD_TIMERB(a4), TIMERB_VECTOR.w
+	move.l	ovs_old_timerc(pc), TIMERC_VECTOR.w
 	sf	ST_OVS(a4)
 	move.w	(sp)+, sr
 .done:
@@ -725,6 +731,19 @@ ovs_timerb:
 
 ovs_on:
 	dc.w	0			; not 0 = the VBL routine arms Timer B
+
+; Timer C, TOS's 200 Hz clock, while Timer B is ours. TOS's handler runs at
+; IPL 6 throughout, every fourth tick for long (GEM's timer, sound, key
+; repeat), and held Timer B up: the ST's 50.05 Hz against those 50 Hz put
+; that tick on line 199 about every 19 s, and the border stayed closed for
+; a frame. At IPL 5 Timer B, above Timer C in the MFP's order, interrupts
+; it; Timer C itself stays blocked by its in-service bit until TOS clears it.
+ovs_timerc:
+	move.w	#$2500, sr
+	move.l	ovs_old_timerc(pc), -(sp)
+	rts
+ovs_old_timerc:
+	dc.l	0
 
 ; Wait for a key; ASCII code in d0.b.
 wait_key:
