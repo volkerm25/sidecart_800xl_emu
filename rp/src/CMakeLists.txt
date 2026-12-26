@@ -400,7 +400,9 @@ add_definitions(-DPICO_FLASH_ASSUME_CORE0_SAFE=1)
 if(DEFINED ENV{A8_ROMS_IN_RAM} AND "$ENV{A8_ROMS_IN_RAM}" STREQUAL "1")
     set(A8_HEAP_SIZE 0x6000)
 else()
-    set(A8_HEAP_SIZE 0x8000)
+    # 18 KB: the peak measured on the device (F10 menu, after games,
+    # cartridges, F7 and F8) is 16,180 bytes.
+    set(A8_HEAP_SIZE 0x4800)
 endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     PICO_STACK_SIZE=0x1000

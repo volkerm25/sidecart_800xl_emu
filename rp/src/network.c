@@ -1048,7 +1048,13 @@ const char *network_getCyw43MacStr() {
     return cyw43MacStr;
   }
 
+#if A8_NO_WIFI
+  // Not reached: Wi-Fi is never started. Without this the driver's state,
+  // 2.4 KB of RAM, would be linked for it.
+  int res = -1;
+#else
   int res = cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, cyw43Mac);
+#endif
   if (res != 0) {
     DPRINTF("Failed to get MAC address: %d\n", res);
     cyw43MacStr[0] = '\0';

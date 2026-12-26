@@ -228,6 +228,22 @@ SECTIONS
     } > ROM_IN_RAM AT > FLASH
     __rom_in_ram_source__ = LOADADDR(.rom_in_ram);
 
+    /* Two of the emulator core's tables (ANTIC's player/missile lookup,
+     * 5 KB, and GTIA's grafp_lookup, 4 KB) in the cartridge window, between
+     * the end of what the ST reads there (a8/a8window.h, A8WINDOW_SPARE_OFFSET
+     * 0xBC00) and the terminal's framebuffer (CHANDLER_FRAMEBUFFER_OFFSET
+     * 0xE0C0). The core fills them when the Atari starts, after the window
+     * was written at boot. Before .bss, so its wildcard does not take them. */
+    .a8spare (ORIGIN(ROM_IN_RAM) + 0xBC00) (NOLOAD) :
+    {
+        *antic.c.o(.bss.pm_lookup_table)
+        *gtia.c.o(.bss.grafp_lookup)
+    } > ROM_IN_RAM
+    ASSERT(SIZEOF(.a8spare) == 0x2400,
+           "the core tables for the cartridge window were not found")
+    ASSERT(ADDR(.a8spare) + SIZEOF(.a8spare) <= ORIGIN(ROM_IN_RAM) + 0xE0C0,
+           ".a8spare runs into the terminal's framebuffer")
+
     .bss  : {
         . = ALIGN(4);
         __bss_start__ = .;
@@ -244,6 +260,17 @@ SECTIONS
         KEEP(*(.heap*))
         __HeapLimit = .;
     } > RAM
+
+    /* The ROM3 capture ring (commemul.c, 4 KB), which the DMA needs aligned
+     * to its size: at the top of RAM, which is so aligned, instead of at the
+     * start of .bss, where the alignment leaves a gap. The heap stops below
+     * it. */
+    .comm_ring (ORIGIN(RAM) + LENGTH(RAM) - 0x1000) (NOLOAD) :
+    {
+        KEEP(*(.comm_ring*))
+    } > RAM
+    ASSERT(SIZEOF(.comm_ring) == 0x1000,
+           "commemul.c's ring changed size: change .comm_ring to match")
 
     /* .stack*_dummy section doesn't contains any symbols. It is only
      * used for linker to calculate size of stack sections, and assign
@@ -314,11 +341,11 @@ SECTIONS
 
 
     /* stack limit is poorly named, but historically is maximum heap ptr.
-     * The heap stops where RAM ends: ROM_IN_RAM right above it is the
-     * cartridge window the ST reads, and a heap allowed to grow into it hands
-     * out addresses inside the image. The SDK's sbrk refuses to go past this
-     * symbol, so malloc returns NULL instead. */
-    __StackLimit = ORIGIN(RAM) + LENGTH(RAM);
+     * The heap stops below the capture ring at the top of RAM: ROM_IN_RAM
+     * right above it is the cartridge window the ST reads, and a heap allowed
+     * to grow into it hands out addresses inside the image. The SDK's sbrk
+     * refuses to go past this symbol, so malloc returns NULL instead. */
+    __StackLimit = ADDR(.comm_ring);
     __StackOneTop = ORIGIN(SCRATCH_X) + LENGTH(SCRATCH_X);
     __StackTop = ORIGIN(SCRATCH_Y) + LENGTH(SCRATCH_Y);
     __StackOneBottom = __StackOneTop - SIZEOF(.stack1_dummy);

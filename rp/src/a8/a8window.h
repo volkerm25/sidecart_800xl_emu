@@ -46,6 +46,11 @@ extern uint8_t a8test_window[];
 #define A8WINDOW_QUIT_OFFSET (A8WINDOW_YM_OFFSET + 12)
 #define A8WINDOW_BOOT_ID_OFFSET (A8WINDOW_QUIT_OFFSET + 2)
 #define A8WINDOW_END_OFFSET (A8WINDOW_BOOT_ID_OFFSET + 2)
+// From here to the terminal's framebuffer the window holds two of the core's
+// tables (memmap_rp.ld, .a8spare), not read by the ST.
+#define A8WINDOW_SPARE_OFFSET 0xBC00
+_Static_assert(A8WINDOW_END_OFFSET <= A8WINDOW_SPARE_OFFSET,
+               "the window's layout runs into .a8spare (memmap_rp.ld)");
 
 // The ROM4 engine serves each 16-bit halfword of ROM_IN_RAM as one m68k
 // word, so a native uint16_t store is the word the ST reads.

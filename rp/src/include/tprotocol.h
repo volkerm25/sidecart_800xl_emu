@@ -26,8 +26,13 @@
 // parsed, in batches drained from the ring, so it must also cover the main
 // loop's own longest pass between two drains.
 #define PROTOCOL_READ_RESTART_MICROSECONDS 50000
-#define MAX_PROTOCOL_PAYLOAD_SIZE \
-  2048 + 64  // 2048 bytes of payload plus 64 bytes of overhead for safety
+// The largest payload this app receives is the viewer's input command, 4
+// bytes of token and 16 of keys and joystick; 256 leaves room. Four frames
+// of this size are kept (the parser's, chandler's and the terminal's two),
+// so it costs RAM four times. (The template's 2048 + 64 lacked brackets, and
+// payload[] came to 4,160 bytes.) The template's command-path harness sends
+// 1 KB frames, which this size drops.
+#define MAX_PROTOCOL_PAYLOAD_SIZE 256
 
 #define SHOW_COMMANDS 0  // Set to 1 to show commands received
 

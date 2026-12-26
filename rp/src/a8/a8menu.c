@@ -16,6 +16,7 @@
 
 #include "a8menu.h"
 
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,9 +167,22 @@ static void render(void) {
              names[pageStart + i]);
   }
   if (fileCount > LIST_ROWS) {
-    snprintf(text[21], COLS + 1, " Page %d/%d  (cursor left/right)",
+    snprintf(text[21], COLS + 1, " Page %d/%d (left/right)",
              pageStart / LIST_ROWS + 1,
              (fileCount + LIST_ROWS - 1) / LIST_ROWS);
+  }
+  // The heap at the right of the row: what is allocated now, and the most
+  // sbrk has handed out so far (malloc never gives it back).
+  struct mallinfo heap = mallinfo();
+  char heapText[COLS + 1];
+  int heapLen = snprintf(heapText, sizeof(heapText), "heap %lu/%lu",
+                         (unsigned long)heap.uordblks,
+                         (unsigned long)heap.arena);
+  if (heapLen > 0 && heapLen < COLS) {
+    size_t used = strlen(text[21]);
+    memset(text[21] + used, ' ', COLS - used);
+    memcpy(text[21] + COLS - heapLen, heapText, (size_t)heapLen);
+    text[21][COLS] = '\0';
   }
   snprintf(text[22], COLS + 1, "%s", message);
   snprintf(text[23], COLS + 1, "RETURN boot  SPACE +BASIC  F10/Esc back");

@@ -8,8 +8,10 @@
 
 #include "emul.h"
 
+#include <malloc.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 // inclusw in the C file to avoid multiple definitions
 #include "a8host.h"
@@ -304,8 +306,16 @@ void cmdAtari(const char *arg) {
            (unsigned long)busyPerFrame, (unsigned long)st.worstFrameUs,
            (unsigned long)(st.videoWindowUs / A8HOST_WINDOW_FRAMES));
   term_printString(line);
+  // The heap: what is allocated now, the most sbrk has handed out so far
+  // (malloc never gives it back), and all there is up to the capture ring.
+  extern char __end__, __StackLimit;
+  struct mallinfo heap = mallinfo();
+  snprintf(line, sizeof(line), "heap %lu peak %lu of %lu\n",
+           (unsigned long)heap.uordblks, (unsigned long)heap.arena,
+           (unsigned long)(&__StackLimit - &__end__));
+  term_printString(line);
   // The upper part of the Atari's text screen (SAVMSC).
-  for (int row = 0; row < 12; row++) {
+  for (int row = 0; row < 11; row++) {
     char text[41];
     a8host_getScreenRow(row, text);
     text[39] = '\0';  // keep the terminal from wrapping
@@ -638,22 +648,22 @@ void emul_start() {
   static FATFS fsys;
   SettingsConfigEntry *folder =
       settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDER);
-  char *folderName = A8_FOLDER;
-  if (folder == NULL) {
-    DPRINTF("FOLDER not found in the configuration. Using default value\n");
-  } else {
-    DPRINTF("FOLDER: %s\n", folder->value);
-    folderName = folder->value;
+  // The emulator reads A8_FOLDER whatever FOLDER says. A device that saved
+  // the template's "/test" with v0.1.0 still has it, and the card would get
+  // that folder on every start: put A8_FOLDER in its place, once.
+  if ((folder != NULL) && (strcmp(folder->value, A8_FOLDER) != 0)) {
+    DPRINTF("FOLDER %s replaced by %s\n", folder->value, A8_FOLDER);
+    settings_put_string(aconfig_getContext(), ACONFIG_PARAM_FOLDER,
+                        A8_FOLDER);
+    settings_save(aconfig_getContext(), true);
   }
-  int sdcardErr = sdcard_initFilesystem(&fsys, folderName);
+  int sdcardErr = sdcard_initFilesystem(&fsys, A8_FOLDER);
   if (sdcardErr != SDCARD_INIT_OK) {
     DPRINTF("SD card unavailable (error %i). Continuing without SD.\n",
             sdcardErr);
   } else {
     DPRINTF("SD card found & initialized\n");
-    // The disks, programs, cartridges and ROMs live here whatever FOLDER
-    // says, so a new card gets both folders on the first start.
-    sdcard_ensureFolder(A8_FOLDER);
+    // A new card gets the ROM folder on the first start too.
     sdcard_ensureFolder(A8ROMS_FOLDER);
   }
 
@@ -786,7 +796,7 @@ void emul_start() {
         display_refresh();
       }
     }
-#if PICO_CYW43_ARCH_POLL
+#if PICO_CYW43_ARCH_POLL && !A8_NO_WIFI
     // Wi-Fi every 10 ms, which is plenty for lwIP's timers and leaves the
     // loop to the command ring. Polling on every pass also works: a HardFault
     // inside cyw43_arch_poll() once blamed on it was the debug probe's tooling
