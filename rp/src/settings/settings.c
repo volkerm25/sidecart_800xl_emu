@@ -330,10 +330,11 @@ int __not_in_flash_func(settings_save)(SettingsContext *ctx,
   uint8_t *padded = NULL;
 
   if (totalUsed > 0) {
-    // Pad to flash page size, but never exceed the reserved region.
-    programSize = ((totalUsed + SETTINGS_FLASH_PAGE_SIZE - 1) /
-                   SETTINGS_FLASH_PAGE_SIZE) *
-                  SETTINGS_FLASH_PAGE_SIZE;
+    // Pad to the page size flash_range_program needs, not to the whole
+    // sector: 4 KB are more than the heap may have left. Never exceed the
+    // reserved region.
+    programSize =
+        ((totalUsed + FLASH_PAGE_SIZE - 1) / FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE;
     if (programSize > ctx->flashSettingsSize) {
       programSize = ctx->flashSettingsSize;
     }
