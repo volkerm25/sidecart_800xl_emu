@@ -83,6 +83,21 @@ jobs:
         awk '/^## / { if (seen) exit; seen = 1 } seen { print }' CHANGELOG.md >> $GITHUB_ENV
         echo "EOF" >> $GITHUB_ENV
 
+    # A version whose CHANGELOG heading ends in "- testing" is published as a
+    # pre-release: not "latest", so releases/latest/download/apps.json, and
+    # with it the store's stable channel, keeps the last release, while the
+    # Testing channel's catalogue takes the newest release of either kind.
+    # Clearing the pre-release mark on GitHub makes it the stable release.
+    - name: Release or pre-release
+      run: |
+        if grep -m1 '^## ' CHANGELOG.md | grep -q -- '- testing$'; then
+          echo "PRERELEASE=true" >> $GITHUB_ENV
+          echo "MAKE_LATEST=false" >> $GITHUB_ENV
+        else
+          echo "PRERELEASE=false" >> $GITHUB_ENV
+          echo "MAKE_LATEST=true" >> $GITHUB_ENV
+        fi
+
     # apps.json, for the SidecarTridge store, goes with every release; the
     # store reads it at releases/latest/download/apps.json. The last
     # release's list gives previous_versions.
@@ -110,4 +125,5 @@ jobs:
           ${{ env.CHANGELOG }}
         file_glob: true
         overwrite: true
-        make_latest: true
+        prerelease: ${{ env.PRERELEASE }}
+        make_latest: ${{ env.MAKE_LATEST }}

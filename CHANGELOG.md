@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.1.0 (2026-12-26) - testing
+
+- **130XE.** M in the file menu (F10) changes between an 800XL with 64 KB
+  and a 130XE with 128 KB, and restarts the Atari; the choice is kept. The
+  130XE's four banks of 16 KB show at $4000-$7FFF for the CPU and, set
+  apart, for ANTIC, as PORTB selects. Games that need a 130XE run now
+  (Prince of Persia, the 128 KB cartridge of The Eidolon). The 800XL stays
+  the default: some games take another way when they find the extra
+  memory. Saved states keep their model; older states load as 800XL
+  states.
+- **Turbo.** T in the file menu runs the Atari at up to twice its speed,
+  music included, for loading and text adventures; the ST shows every
+  second frame. A game ran at 83 instead of 50 frames a second.
+- **Status overlay.** The keypad key ( also shows core 1's load and the
+  frames per second.
+- **Setup menu.** The network lines are gone: the emulator never turns
+  Wi-Fi on. The SELECT and SD card lines stay.
+- **Memory.** Smaller protocol buffers and command ring, the Wi-Fi
+  driver's state left out, two of the core's tables in the unused part of
+  the cartridge window, and an 18 KB heap free 64 KB for the 130XE. The
+  file menu shows the heap (now and peak).
+- **Settings.** Saving the settings no longer fails silently when the
+  heap is short. FOLDER, still the template's /test on devices set up with
+  v0.1.0, is set to /atari8 once; /test is no longer created.
+
 ## v1.0.2 (2026-12-23) - release
 
 - **The bottom border no longer closes for a frame.** About every 20 s
