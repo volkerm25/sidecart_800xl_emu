@@ -294,12 +294,14 @@ void cmdAtari(const char *arg) {
            (unsigned long)a8sio_sectorReads(),
            (unsigned long)a8sio_xexSegments());
   term_printString(line);
-  // Core 1's load: emulating time per frame against the 20,056 us a PAL
-  // frame may take, on average over the window and for the longest frame.
+  // Core 1's load: the share of the window it emulated (in turbo too), and
+  // the longest frame against the 20,056 us a PAL frame may take.
   uint32_t busyPerFrame = st.busyWindowUs / A8HOST_WINDOW_FRAMES;
   snprintf(line, sizeof(line), "fps %lu.%lu  load %lu%%  worst %lu%%\n",
            (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
-           (unsigned long)(busyPerFrame * 100 / A8HOST_FRAME_US),
+           (unsigned long)(st.lastWindowUs ? (uint64_t)st.busyWindowUs * 100 /
+                                                st.lastWindowUs
+                                          : 0),
            (unsigned long)(st.worstFrameUs * 100 / A8HOST_FRAME_US));
   term_printString(line);
   snprintf(line, sizeof(line), "busy %lu us/f (worst %lu), video %lu\n",

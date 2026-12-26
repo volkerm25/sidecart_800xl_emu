@@ -46,6 +46,10 @@ static uint32_t windowStartUs = 0;
 static uint32_t busyUs = 0;  // emulating time in the current window
 static uint32_t frameStartUs = 0;
 static uint32_t nextFrameUs = 0;  // when the next frame may start
+static volatile bool turbo = false;
+// In turbo every second frame is not shown: the ST has 50 a second, and
+// core 0 converts no more than usual. Set for the frame that comes next.
+static bool skipVideo = false;
 
 // ---------------------------------------------------------------------------
 // MCUME platform calls
@@ -59,7 +63,7 @@ void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
                                             int height, int line) {
   (void)width;
   (void)height;
-  if (line >= 0 && line < A8WINDOW_LINES) {
+  if (!skipVideo && line >= 0 && line < A8WINDOW_LINES) {
     uint32_t start = time_us_32();
     a8video_line(line, VBuf);
     videoUs += time_us_32() - start;
@@ -67,10 +71,10 @@ void __not_in_flash_func(emu_DrawLinePal16)(unsigned char *VBuf, int width,
 }
 
 // Called by ANTIC at the end of every frame: measure, then wait until the
-// frame's 20,056 us are up. A core that falls more than a frame behind
-// starts afresh instead of racing to catch up.
+// frame's 20,056 us are up (in turbo half of them). A core that falls more
+// than a frame behind starts afresh instead of racing to catch up.
 void __not_in_flash_func(emu_DrawVsync)(void) {
-  a8video_frameEnd(GTIA_COLBK);
+  if (!skipVideo) a8video_frameEnd(GTIA_COLBK);
   a8sound_frame();
   uint32_t now = time_us_32();
   uint32_t busy = now - frameStartUs;
@@ -90,7 +94,8 @@ void __not_in_flash_func(emu_DrawVsync)(void) {
     videoUs = 0;
   }
 
-  nextFrameUs += A8HOST_FRAME_US;
+  skipVideo = turbo && !skipVideo;
+  nextFrameUs += turbo ? A8HOST_FRAME_US / 2 : A8HOST_FRAME_US;
   if ((int32_t)(nextFrameUs - now) < -(int32_t)A8HOST_FRAME_US) {
     nextFrameUs = now;
   }
@@ -160,6 +165,10 @@ void a8host_setPaused(bool paused) {
   }
   a8sound_silence();
 }
+
+void a8host_setTurbo(bool on) { turbo = on; }
+
+bool a8host_isTurbo(void) { return turbo; }
 
 void a8host_boot(bool withBasic) {
   bootRequested = withBasic ? BOOT_WITH_BASIC : BOOT_WITHOUT_BASIC;

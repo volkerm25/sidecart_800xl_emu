@@ -59,6 +59,11 @@ void a8host_stop(void);
 // Pausing waits up to 100 ms until core 1 has stopped.
 void a8host_setPaused(bool paused);
 
+// Core 0: run the Atari at up to twice its speed (music and games too), or
+// not. The ST then gets every second frame.
+void a8host_setTurbo(bool on);
+bool a8host_isTurbo(void);
+
 // Core 0: cold-start the Atari at the next frame, with BASIC or without
 // (OPTION held, for games and XEX files; only the XL has BASIC built in).
 void a8host_boot(bool withBasic);

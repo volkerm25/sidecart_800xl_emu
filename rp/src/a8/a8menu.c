@@ -42,6 +42,7 @@
 #define SC_E 0x12
 #define SC_R 0x13
 #define SC_Q 0x10
+#define SC_T 0x14
 #define SC_RETURN 0x1C
 #define SC_SPACE 0x39
 #define SC_F7 0x41   // save the game's state
@@ -154,7 +155,8 @@ static void render(void) {
   const char *rows[ROWS];
   memset(text, 0, sizeof(text));
   const char *drive = a8media_name();
-  snprintf(text[0], COLS + 1, "Atari 8-bit - files in " A8_FOLDER);
+  snprintf(text[0], COLS + 1, "Atari 8-bit%s - files in " A8_FOLDER,
+           a8host_isTurbo() ? " turbo" : "");
   const char *cart = a8cartstore_name();
   snprintf(text[1], COLS + 1, "D1: %.35s", drive ? drive : "empty");
   snprintf(text[2], COLS + 1, "Cartridge: %.29s", cart ? cart : "none");
@@ -186,7 +188,7 @@ static void render(void) {
   }
   snprintf(text[22], COLS + 1, "%s", message);
   snprintf(text[23], COLS + 1, "RETURN boot  SPACE +BASIC  F10/Esc back");
-  snprintf(text[24], COLS + 1, "D insert  E eject  R reset  Q quit");
+  snprintf(text[24], COLS + 1, "D insert E eject R reset T turbo Q quit");
   for (int i = 0; i < ROWS; i++) rows[i] = text[i];
   int invertRow =
       (fileCount > 0) ? LIST_FIRST_ROW + (selected - pageStart) : -1;
@@ -336,7 +338,8 @@ static void loadState(void) {
 }
 
 // Rows: frame count and 6502 registers; the bytes at the PC, the slowest
-// frame, PORTB; ANTIC's display list, DMACTL, NMIEN, POKEY's IRQEN, the scan
+// frame in us, core 1's load (its share of the time that passed, right in
+// turbo too), frames per second, PORTB; ANTIC's display list, DMACTL, NMIEN, POKEY's IRQEN, the scan
 // line, drive 1's sector reads and XEX segments; POKEY's sound registers.
 static void updateOverlay(void) {
   bool message =
@@ -358,9 +361,17 @@ static void updateOverlay(void) {
   static char text[4][COLS + 1];
   snprintf(text[0], COLS + 1, "F%08lu PC%04X A%02X X%02X Y%02X S%02X P%02X",
            (unsigned long)st.frames, st.pc, st.a, st.x, st.y, st.sp, st.p);
-  snprintf(text[1], COLS + 1, "OP %02X %02X %02X WORST%6luUS PB%02X",
+  uint32_t fps10 = st.lastWindowUs
+                       ? (uint32_t)(A8HOST_WINDOW_FRAMES * 10000000ULL /
+                                    st.lastWindowUs)
+                       : 0;
+  uint32_t load = st.lastWindowUs ? (uint32_t)((uint64_t)st.busyWindowUs *
+                                               100 / st.lastWindowUs)
+                                  : 0;
+  snprintf(text[1], COLS + 1, "OP %02X%02X%02X W%05lu L%3lu%% %3lu.%luFPS PB%02X",
            st.code[0], st.code[1], st.code[2],
-           (unsigned long)st.worstFrameUs, st.portb);
+           (unsigned long)st.worstFrameUs, (unsigned long)load,
+           (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10), st.portb);
   snprintf(text[2], COLS + 1, "DL%04X DM%02X NE%02X IE%02X Y%03u R%lu X%lu",
            st.dlist, st.dmactl, st.nmien, st.irqen, st.ypos,
            (unsigned long)a8sio_sectorReads(),
@@ -429,6 +440,11 @@ static void handleKey(const A8InputKey *key) {
     case SC_R:
       a8host_boot(true);
       closeMenu();
+      return;
+    case SC_T:
+      a8host_setTurbo(!a8host_isTurbo());
+      closeMenu();
+      showStatus(a8host_isTurbo() ? "Turbo on: double speed" : "Turbo off");
       return;
     case SC_Q:
       a8input_requestQuit();

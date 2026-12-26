@@ -124,6 +124,7 @@ in `/atari8` by name:
 | **D** | Put a disk into drive 1 without a restart (the next disk of a game) |
 | **E** | Empty drive 1, and take the cartridge out at the next restart |
 | **R** | Restart the Atari (with BASIC) |
+| **T** | Turbo on or off: the Atari runs up to twice as fast, music too (for loading and text adventures); the ST shows every second frame |
 | **Q** | Leave the Atari and return to the desktop |
 | **F10** or **Esc** | Close the menu |
 
@@ -194,7 +195,8 @@ fire.
   `/atari8/roms` and the file sizes (16 KB, 8 KB), then press SELECT.
 - **A game hangs:** press the keypad key **`)`**. The app writes the
   Atari's state to `/atari8/a8dump.bin`; attach that file and the game's
-  name to a bug report. The keypad key **`(`** shows a status overlay.
+  name to a bug report. The keypad key **`(`** shows a status overlay; its second row
+  has the slowest frame (W, in µs), the load (L) and the frames per second.
 
 ## For developers
 
