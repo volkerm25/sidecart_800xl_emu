@@ -317,10 +317,14 @@ void __not_in_flash_func(Atari_PutByte)(uint16 addr, uint8 byte) {
 
 // ANTIC's reads (antic.c is patched to use this): its own 16 KB at
 // $4000-$7FFF where they differ from the CPU's, else the CPU's view.
+// ANTIC reads several bytes per line through this: the page map first, the
+// chips only for the I/O pages.
 uint8 __not_in_flash_func(a8machine_anticGetByte)(uint16 addr) {
   if (ANTIC_xe_ptr != NULL && (addr & 0xC000) == 0x4000) {
     return ANTIC_xe_ptr[addr & 0x3FFF];
   }
+  const uint8_t *page = readMap[addr >> 8];
+  if (page != NULL) return page[addr & 0xFF];
   return Atari_GetByte(addr);
 }
 
