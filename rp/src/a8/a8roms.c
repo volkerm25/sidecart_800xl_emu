@@ -84,7 +84,7 @@ static bool readPart(FIL *file, uint32_t skip, uint8_t *dest, uint32_t size) {
 
 static void setStatus(int machine, bool basic) {
   snprintf(statusText, sizeof(statusText), "%s%s",
-           machine == A8MACHINE_XL ? "800XL" : "800 (OS-B)",
+           machine == A8MACHINE_XL ? "XL/XE" : "800 (OS-B)",
            basic ? ", BASIC" : "");
 }
 

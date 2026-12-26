@@ -104,7 +104,7 @@ When the ST boots with the cartridge, it shows the app's setup menu:
 | **E** | Leave to the GEM desktop |
 | **X** | Back to the Booster |
 
-The line `Atari ROMs` says which ROMs were found ("800XL, BASIC") or what
+The line `Atari ROMs` says which ROMs were found ("XL/XE, BASIC") or what
 is missing. A short press on the cartridge's SELECT button restarts the
 app, for instance after you have copied files to the card.
 
