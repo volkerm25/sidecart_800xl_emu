@@ -163,10 +163,10 @@ pico_add_extra_outputs(${PROJECT_NAME})
 # ROMs (Atari's; they come from the SD card, a8/a8roms.c) and MCUME's
 # display/ platform layer.
 set(MCUME_PICO800_DIR ${CMAKE_CURRENT_LIST_DIR}/../../third_party/MCUME/MCUME_pico/pico800)
-# cpu.c is compiled from a copy with fixes applied (a8/patch_mcume.cmake
-# explains them).
+# cpu.c and antic.c are compiled from copies with fixes applied
+# (a8/patch_mcume.cmake explains them).
 set(MCUME_PATCHED_DIR ${CMAKE_CURRENT_BINARY_DIR}/mcume)
-foreach(patched cpu.c)
+foreach(patched cpu.c antic.c)
     add_custom_command(
         OUTPUT ${MCUME_PATCHED_DIR}/${patched}
         COMMAND ${CMAKE_COMMAND}
@@ -179,7 +179,7 @@ foreach(patched cpu.c)
 endforeach()
 set(A8_CORE_SOURCES
     ${MCUME_PATCHED_DIR}/cpu.c
-    ${MCUME_PICO800_DIR}/antic.c
+    ${MCUME_PATCHED_DIR}/antic.c
     ${MCUME_PICO800_DIR}/gtia.c
     ${MCUME_PICO800_DIR}/pokey.c)
 set(A8_HOST_SOURCES

@@ -19,7 +19,7 @@ extern "C" {
 
 // The machine is chosen by the OS ROM found (a8roms).
 #define A8MACHINE_800 0  // Atari 800, OS-B (10 KB at $D800), 48 KB RAM
-#define A8MACHINE_XL 1   // Atari 800XL, XL OS (16 KB at $C000), 64 KB RAM
+#define A8MACHINE_XL 1   // XL OS (16 KB at $C000): a 130XE, 128 KB RAM
 
 // The ROM images the machine maps, as a8roms provides them. os16k is always
 // the 16 KB from $C000 to $FFFF (for OS-B the first 6 KB are $FF); basic is
@@ -33,6 +33,10 @@ typedef struct {
 // The Atari's 64 KB of RAM. Also the scratch buffer for a8roms before the
 // core starts.
 extern uint8_t a8machine_ram[0x10000];
+// The 130XE's 64 KB more, four banks of 16 KB (used with the XL OS only).
+#define A8MACHINE_XE_BANKS 4
+#define A8MACHINE_XE_SIZE (A8MACHINE_XE_BANKS * 0x4000)
+extern uint8_t a8machine_xeRam[A8MACHINE_XE_SIZE];
 
 // Inputs, written by core 0, read by core 1 once per frame.
 typedef struct {

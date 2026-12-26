@@ -23,12 +23,14 @@ extern "C" {
 // when that failed; the transfer then stops.
 typedef bool (*A8StateIo)(void *data, unsigned size);
 
-// Write the state through io. False if io failed.
+// Write the state through io, the 130XE's extended memory last. False if
+// io failed.
 bool a8state_save(A8StateIo io);
 
-// Read a state written by a8state_save through io. False if io failed;
-// the machine then holds part of it.
-bool a8state_load(A8StateIo io);
+// Read a state written by a8state_save through io. withXe false: a state
+// from before the 130XE, which ends before the extended memory; it reads as
+// zeros. False if io failed; the machine then holds part of it.
+bool a8state_load(A8StateIo io, bool withXe);
 
 #ifdef __cplusplus
 }

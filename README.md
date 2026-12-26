@@ -2,7 +2,8 @@
 
 Play Atari 8-bit games on your Atari ST. This microfirmware app turns the
 [SidecarTridge Multi-device](https://docs.sidecartridge.com/sidecartridge-multidevice/)
-into an Atari 800XL: the cartridge's RP2040 runs the 800XL, and the Atari
+into an Atari 800XL: the cartridge's RP2040 runs the 800XL, with the
+130XE's 128 KB of memory, and the Atari
 ST shows its picture, plays its sound on the YM2149 and lends it keyboard
 and joystick. Disks, programs and cartridges come from the cartridge's SD
 card.
@@ -185,10 +186,7 @@ fire.
   (the loudest), with tones and noise, but no high-pass filters, no
   sampled sound (speech, digitised drums) and no key click.
 - Player graphics that a program keeps in ROM show as the RAM under it.
-- An 800XL with 64 KB: no 130XE memory. PAL only. Some cartridge
-  conversions of disk games need a 130XE: they copy their contents into
-  its extra 64 KB and stay black after the title picture here (one of
-  them is a 128 KB version of The Eidolon).
+- PAL only.
 
 ## When something goes wrong
 

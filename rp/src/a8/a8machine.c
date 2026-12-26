@@ -17,6 +17,9 @@
  *                bit 0 = 1  OS ROM at $C000-$CFFF and $D800-$FFFF
  *                bit 1 = 0  BASIC at $A000-$BFFF
  *                bit 7 = 0  self-test at $5000-$57FF (only with bit 0 = 1)
+ *                130XE: 64 KB more in four banks of 16 KB, bits 2-3
+ *                select one; bit 4 = 0 shows it to the CPU at
+ *                $4000-$7FFF, bit 5 = 0 to ANTIC (a8machine_anticGetByte)
  *
  * The PIA is emulated here, not by the core's pia.c: that masks the
  * register number with 0xff03 when writing, so PACTL and PBCTL were never
@@ -83,6 +86,8 @@ int SIO_GetByte(void) { return 0; }
 uint8_t a8machine_ram[0x10000];
 A8MachineInput a8machine_input;
 
+uint8_t a8machine_xeRam[A8MACHINE_XE_SIZE];
+
 static const uint8_t *readMap[256];
 static uint8_t *writeMap[256];
 static uint8_t romSink[256];
@@ -122,10 +127,29 @@ static uint8_t portbPins(void) { return (uint8_t)((orb & ddrb) | ~ddrb); }
 
 uint8_t a8machine_portb(void) { return portbPins(); }
 
-// The XL's PORTB memory control.
+// $4000-$7FFF as the CPU (bit 4) or ANTIC (bit 5) sees it: the bank bits
+// 2-3 select when the bit is 0, else the main RAM.
+static uint8_t *xeView(uint8_t portb, uint8_t bit) {
+  if (portb & bit) return &a8machine_ram[0x4000];
+  return &a8machine_xeRam[((portb >> 2) & 0x03) * 0x4000];
+}
+
+// The XL's PORTB memory control, with the 130XE's banks.
 static void updateXlMap(void) {
   uint8_t portb = portbPins();
   bool os = (portb & 0x01) != 0;
+  uint8_t *cpuView = xeView(portb, 0x10);
+  uint8_t *anticView = xeView(portb, 0x20);
+  for (int p = 0; p < 0x40; p++) {
+    readMap[0x40 + p] = cpuView + (p << 8);
+    writeMap[0x40 + p] = cpuView + (p << 8);
+  }
+  // ANTIC reads through the core's pointer where it sees other memory than
+  // the CPU, or where both see a bank (the core reads players from the main
+  // RAM directly otherwise).
+  ANTIC_xe_ptr = (cpuView == anticView && cpuView == &a8machine_ram[0x4000])
+                     ? NULL
+                     : anticView;
   if (os) {
     mapRom(0xC0, 0x10, roms.os16k);                // $C000-$CFFF
     mapRom(0xD8, 0x28, roms.os16k + 0x1800);       // $D800-$FFFF
@@ -135,8 +159,6 @@ static void updateXlMap(void) {
   }
   if (os && (portb & 0x80) == 0) {
     mapRom(0x50, 0x08, roms.os16k + 0x1000);       // self-test $5000-$57FF
-  } else {
-    mapRam(0x50, 0x08);
   }
 }
 
@@ -172,6 +194,7 @@ static void buildMap(void) {
   if (roms.machine == A8MACHINE_XL) {
     updateXlMap();
   } else {
+    ANTIC_xe_ptr = NULL;
     mapUnmapped(0xC0, 0x10);
     mapRom(0xD8, 0x28, roms.os16k + 0x1800);
   }
@@ -290,6 +313,15 @@ void __not_in_flash_func(Atari_PutByte)(uint16 addr, uint8 byte) {
     default:
       break;
   }
+}
+
+// ANTIC's reads (antic.c is patched to use this): its own 16 KB at
+// $4000-$7FFF where they differ from the CPU's, else the CPU's view.
+uint8 __not_in_flash_func(a8machine_anticGetByte)(uint16 addr) {
+  if (ANTIC_xe_ptr != NULL && (addr & 0xC000) == 0x4000) {
+    return ANTIC_xe_ptr[addr & 0x3FFF];
+  }
+  return Atari_GetByte(addr);
 }
 
 uint8_t a8machine_peek(uint16_t addr) {
@@ -425,6 +457,7 @@ void MEMORY_StateRead(UBYTE SaveVerbose, UBYTE StateVersion) {
 void a8machine_coldStart(void) {
   // Power-on RAM: zero. (Real RAM holds a pattern; the OS clears it.)
   memset(a8machine_ram, 0, sizeof(a8machine_ram));
+  memset(a8machine_xeRam, 0, sizeof(a8machine_xeRam));
   piaReset();
   a8cart_reset();
   buildMap();

@@ -11,7 +11,10 @@
 
 #include "a8state.h"
 
+#include <string.h>
+
 #include "a8core.h"
+#include "a8machine.h"
 #include "antic.h"
 #include "atari.h"
 #include "cpu.h"
@@ -63,10 +66,12 @@ bool a8state_save(A8StateIo io) {
   // it, a game runs on from a loaded state exactly as it did.
   ULONG random = POKEY_GetRandomCounter();
   transfer(&random, sizeof(random));
+  // Last, so a state from before the 130XE is this one without it.
+  transfer(a8machine_xeRam, sizeof(a8machine_xeRam));
   return stateOk;
 }
 
-bool a8state_load(A8StateIo io) {
+bool a8state_load(A8StateIo io, bool withXe) {
   stateIo = io;
   stateOk = true;
   CPU_StateRead(0, 0);
@@ -76,5 +81,10 @@ bool a8state_load(A8StateIo io) {
   ULONG random = 0;
   transfer(&random, sizeof(random));
   POKEY_SetRandomCounter(random);
+  if (withXe) {
+    transfer(a8machine_xeRam, sizeof(a8machine_xeRam));
+  } else {
+    memset(a8machine_xeRam, 0, sizeof(a8machine_xeRam));
+  }
   return stateOk;
 }

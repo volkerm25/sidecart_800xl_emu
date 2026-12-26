@@ -268,6 +268,16 @@ Empfehlung: Weg 1, erst 800 mit OS-B lauffähig machen, dann XL-Banking ergänze
   - **130XE (128 KB):** 64 KB mehr passen auf dem RP2040 sehr wahrscheinlich nicht. Optionen:
     erst 800XL; 130XE nur auf RP2350 (520 KB); oder Bank-RAM in ungenutzte Teile des
     Cartridge-Fensters legen (eng, prüfen).
+    *Nachtrag 2026-12-26: umgesetzt, auf dem RP2040.* Platz schafften kleinere Protokollpuffer
+    (256 statt 4.160 Byte Nutzdaten, viermal), ein 4-KB-Befehlsring oben im RAM, der weggelassene
+    WLAN-Zustand, 18 statt 32 KB garantierter Heap (Spitze auf dem Gerät 16.180 Byte) und zwei
+    Tabellen des Kerns (`pm_lookup_table`, `grafp_lookup`, 9 KB) im freien Teil des
+    Cartridge-Fensters (`.a8spare` ab 0xBC00). Die vier Bänke liegen als `a8machine_xeRam` im RAM;
+    PORTB Bit 4 blendet die gewählte Bank (Bits 2-3) für die CPU über die Seitentabellen ein,
+    Bit 5 für ANTIC über `ANTIC_xe_ptr`. Weil der Kern mit `PAGED_MEM` Bildschirm, Zeichensatz
+    und Missiles über die CPU-Sicht liest, wird `antic.c` beim Build gepatcht
+    (`a8machine_anticGetByte`). Spielstände hängen die 64 KB hinten an; alte laden weiter.
+    Getestet: Prince of Persia (nur 130XE), die 128-KB-Cartridge von The Eidolon.
 - **Takt:** Atari-CPU 1,79 MHz (PAL 1,77) statt 0,985 MHz beim C64, dazu ANTIC-DMA und
   DLIs pro Zeile. Der C64 lief bei 250 MHz / 1,15 V (`RP_CLOCK_KHZ`, `RP_VOLTAGE` im Makefile).
   In Phase 0 als Erstes messen, ob `pico800` auf core 1 Echtzeit schafft.

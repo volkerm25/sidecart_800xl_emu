@@ -417,12 +417,14 @@ const char *a8host_loadState(const char *path) {
   if (error != NULL) return error;
   stateBytes = 0;
   a8state_save(stateCount);  // the size this build reads
-  if (stateBytes != header.size) {
+  // A state from before the 130XE lacks only its extended memory.
+  bool withXe = stateBytes == header.size;
+  if (!withXe && stateBytes - A8MACHINE_XE_SIZE != header.size) {
     f_close(&file);
     return "State from another version";
   }
   a8host_setPaused(true);
-  bool ok = a8state_load(stateRead);
+  bool ok = a8state_load(stateRead, withXe);
   if (!ok) bootRequested = BOOT_WITH_BASIC;  // half a state will not run
   a8host_setPaused(false);
   f_close(&file);

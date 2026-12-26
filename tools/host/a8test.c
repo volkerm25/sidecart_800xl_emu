@@ -156,7 +156,7 @@ static bool insertCartridge(const char *name) {
 // run the frames again and compare. Any difference is something the state
 // leaves out.
 #define STATE_FRAMES 200
-static uint8_t stateBuffer[0x12000];
+static uint8_t stateBuffer[0x22000];
 static unsigned statePos;
 
 static bool stateWrite(void *data, unsigned size) {
@@ -188,7 +188,7 @@ static void stateTest(void) {
   a8machine_coldStart();
   for (int i = 0; i < 100; i++) a8machine_frame();
   statePos = 0;
-  bool loaded = a8state_load(stateRead);
+  bool loaded = a8state_load(stateRead, true);
   bool sameSize = statePos == size;
   for (int i = 0; i < STATE_FRAMES; i++) a8machine_frame();
   int frameDiff = 0;
