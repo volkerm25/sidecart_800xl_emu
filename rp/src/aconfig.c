@@ -8,6 +8,7 @@
 static SettingsConfigEntry defaultEntries[] = {
     {ACONFIG_PARAM_FOLDER, SETTINGS_TYPE_STRING, "/atari8"},
     {ACONFIG_PARAM_MODE, SETTINGS_TYPE_INT, "255"},  // 255: Menu mode
+    {ACONFIG_PARAM_MODEL, SETTINGS_TYPE_INT, "800"},  // 800XL or 130XE
 };
 
 // Create a global context for our settings

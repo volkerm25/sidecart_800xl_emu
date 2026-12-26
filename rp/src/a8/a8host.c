@@ -122,6 +122,16 @@ static volatile bool ejectCartRequested = false;
 // it early in its power-on code.
 #define OPTION_HOLD_FRAMES 100
 
+// Core 1 waits here, in RAM, while the Atari is paused: core 0 may then
+// write the flash (the F10 menu saves the model).
+static void __no_inline_not_in_flash_func(waitWhilePaused)(void) {
+  pausedNow = true;
+  while (pauseRequested) {
+    tight_loop_contents();
+  }
+  pausedNow = false;
+}
+
 static void core1Main(void) {
   a8machine_init(&roms);
   windowStartUs = time_us_32();
@@ -131,11 +141,7 @@ static void core1Main(void) {
   while (true) {
     a8machine_frame();
     if (pauseRequested) {
-      pausedNow = true;
-      while (pauseRequested) {
-        tight_loop_contents();
-      }
-      pausedNow = false;
+      waitWhilePaused();
       // Start pacing afresh instead of racing to catch up.
       nextFrameUs = time_us_32();
       frameStartUs = nextFrameUs;
@@ -164,6 +170,13 @@ void a8host_setPaused(bool paused) {
     a8media_poll();
   }
   a8sound_silence();
+}
+
+bool a8host_switchModel(void) {
+  if (roms.machine != A8MACHINE_XL || !pausedNow) return false;
+  a8machine_setXe(!a8machine_isXe());
+  a8host_boot(true);
+  return true;
 }
 
 void a8host_setTurbo(bool on) { turbo = on; }
@@ -334,10 +347,12 @@ bool a8host_writeDump(const char *path) {
 // ---------------------------------------------------------------------------
 
 #define STATE_MAGIC "A8STATE1"
+// The header's machine for a 130XE; A8MACHINE_XL is an 800XL.
+#define STATE_MACHINE_XE 2
 
 typedef struct {
   char magic[8];
-  uint32_t machine;  // A8MACHINE_*
+  uint32_t machine;  // A8MACHINE_*, or STATE_MACHINE_XE
   uint32_t size;     // bytes after the header
   A8HostStateNames names;
 } StateHeader;
@@ -365,7 +380,8 @@ const char *a8host_saveState(const char *path, const A8HostStateNames *names) {
   StateHeader header;
   memset(&header, 0, sizeof(header));
   memcpy(header.magic, STATE_MAGIC, sizeof(header.magic));
-  header.machine = (uint32_t)roms.machine;
+  header.machine =
+      a8machine_isXe() ? STATE_MACHINE_XE : (uint32_t)roms.machine;
   header.names = *names;
   FIL file;
   if (f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
@@ -399,7 +415,9 @@ static const char *openState(const char *path, FIL *file,
     f_close(file);
     return "Not a saved state";
   }
-  if (header->machine != (uint32_t)roms.machine) {
+  uint32_t machine = header->machine == STATE_MACHINE_XE ? A8MACHINE_XL
+                                                         : header->machine;
+  if (machine != (uint32_t)roms.machine) {
     f_close(file);
     return "State saved on the other Atari";
   }
@@ -433,6 +451,10 @@ const char *a8host_loadState(const char *path) {
     return "State from another version";
   }
   a8host_setPaused(true);
+  // The model the state was saved on, for this session.
+  if (roms.machine == A8MACHINE_XL) {
+    a8machine_setXe(header.machine == STATE_MACHINE_XE);
+  }
   bool ok = a8state_load(stateRead, withXe);
   if (!ok) bootRequested = BOOT_WITH_BASIC;  // half a state will not run
   a8host_setPaused(false);

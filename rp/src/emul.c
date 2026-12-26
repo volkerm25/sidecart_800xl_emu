@@ -739,6 +739,10 @@ void emul_start() {
   // Start the Atari core on core 1, if the SD card or the flash has its
   // ROMs. Before the menu, which shows what the ROM loader found (and
   // a8roms_status why it did not start).
+  // 800XL or 130XE, as last chosen in the F10 menu (with the XL OS).
+  SettingsConfigEntry *model =
+      settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_MODEL);
+  a8machine_setXe(model != NULL && atoi(model->value) == 130);
   atariRunning = a8host_start();
 
   // 7. Now complete the terminal emulator initialization

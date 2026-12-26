@@ -2,8 +2,8 @@
 
 Play Atari 8-bit games on your Atari ST. This microfirmware app turns the
 [SidecarTridge Multi-device](https://docs.sidecartridge.com/sidecartridge-multidevice/)
-into an Atari 800XL: the cartridge's RP2040 runs the 800XL, with the
-130XE's 128 KB of memory, and the Atari
+into an Atari 800XL: the cartridge's RP2040 runs the 800XL (or, switched
+in the file menu, a 130XE with 128 KB), and the Atari
 ST shows its picture, plays its sound on the YM2149 and lends it keyboard
 and joystick. Disks, programs and cartridges come from the cartridge's SD
 card.
@@ -124,6 +124,7 @@ in `/atari8` by name:
 | **D** | Put a disk into drive 1 without a restart (the next disk of a game) |
 | **E** | Empty drive 1, and take the cartridge out at the next restart |
 | **R** | Restart the Atari (with BASIC) |
+| **M** | Change between 800XL (64 KB) and 130XE (128 KB) and restart the Atari; the choice is kept |
 | **T** | Turbo on or off: the Atari runs up to twice as fast, music too (for loading and text adventures); the ST shows every second frame |
 | **Q** | Leave the Atari and return to the desktop |
 | **F10** or **Esc** | Close the menu |

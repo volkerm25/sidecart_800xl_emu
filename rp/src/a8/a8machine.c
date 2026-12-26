@@ -87,6 +87,8 @@ uint8_t a8machine_ram[0x10000];
 A8MachineInput a8machine_input;
 
 uint8_t a8machine_xeRam[A8MACHINE_XE_SIZE];
+// With the XL OS: a 130XE (true) or an 800XL, which ignores PORTB bits 2-5.
+static volatile bool xe = false;
 
 static const uint8_t *readMap[256];
 static uint8_t *writeMap[256];
@@ -138,6 +140,7 @@ static uint8_t *xeView(uint8_t portb, uint8_t bit) {
 static void updateXlMap(void) {
   uint8_t portb = portbPins();
   bool os = (portb & 0x01) != 0;
+  if (!xe) portb |= 0x30;  // an 800XL: main RAM for both
   uint8_t *cpuView = xeView(portb, 0x10);
   uint8_t *anticView = xeView(portb, 0x20);
   for (int p = 0; p < 0x40; p++) {
@@ -476,6 +479,12 @@ void a8machine_coldStart(void) {
   INPUT_key_consol = (UBYTE)(~a8machine_input.consol & 0x07);
   CPU_Reset();
 }
+
+void a8machine_setXe(bool on) { xe = on; }
+
+bool a8machine_isXe(void) { return xe && roms.machine == A8MACHINE_XL; }
+
+bool a8machine_isXl(void) { return roms.machine == A8MACHINE_XL; }
 
 void a8machine_init(const A8MachineRoms *romsIn) {
   roms = *romsIn;

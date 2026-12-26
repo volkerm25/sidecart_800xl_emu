@@ -19,7 +19,7 @@ extern "C" {
 
 // The machine is chosen by the OS ROM found (a8roms).
 #define A8MACHINE_800 0  // Atari 800, OS-B (10 KB at $D800), 48 KB RAM
-#define A8MACHINE_XL 1   // XL OS (16 KB at $C000): a 130XE, 128 KB RAM
+#define A8MACHINE_XL 1   // XL OS (16 KB at $C000): 800XL (64 KB) or 130XE
 
 // The ROM images the machine maps, as a8roms provides them. os16k is always
 // the 16 KB from $C000 to $FFFF (for OS-B the first 6 KB are $FF); basic is
@@ -57,6 +57,15 @@ extern A8MachineInput a8machine_input;
 
 // Core 1: set up the chips and the memory map, then cold-start the Atari.
 void a8machine_init(const A8MachineRoms *roms);
+
+// With the XL OS, a 130XE (128 KB) or an 800XL (64 KB, the default). Core 0,
+// with core 1 paused or not started; it takes effect at the next cold start
+// or loaded state.
+void a8machine_setXe(bool on);
+// True for a 130XE (with the XL OS only).
+bool a8machine_isXe(void);
+// True with the XL OS (800XL or 130XE), false for the 800 with OS-B.
+bool a8machine_isXl(void);
 
 // Core 1: cold start (power on) with the ROMs given to a8machine_init.
 void a8machine_coldStart(void);

@@ -59,6 +59,10 @@ void a8host_stop(void);
 // Pausing waits up to 100 ms until core 1 has stopped.
 void a8host_setPaused(bool paused);
 
+// Core 0, with the Atari paused: change between 800XL and 130XE and
+// cold-start it with BASIC. False with the 800's OS-B, or if not paused.
+bool a8host_switchModel(void);
+
 // Core 0: run the Atari at up to twice its speed (music and games too), or
 // not. The ST then gets every second frame.
 void a8host_setTurbo(bool on);

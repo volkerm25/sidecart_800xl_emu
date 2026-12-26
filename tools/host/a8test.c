@@ -225,6 +225,8 @@ int main(int argc, char **argv) {
     return 1;
   }
   A8MachineRoms roms = {A8TEST_MACHINE, os16k, NULL};
+  // A8TEST_XE=1: a 130XE instead of an 800XL (XL OS only).
+  a8machine_setXe(getenv("A8TEST_XE") != NULL);
   a8machine_init(&roms);
   if (argc > 3) {
     // Without BASIC, as the menu boots a disk; a cartridge boots as it is

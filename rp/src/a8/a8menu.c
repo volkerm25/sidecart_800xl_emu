@@ -24,11 +24,13 @@
 
 #include "a8cartstore.h"
 #include "a8host.h"
+#include "a8machine.h"
 #include "a8input.h"
 #include "a8media.h"
 #include "a8roms.h"
 #include "a8sio.h"
 #include "a8video.h"
+#include "aconfig.h"
 #include "ff.h"
 #include "pico/time.h"
 
@@ -43,6 +45,7 @@
 #define SC_R 0x13
 #define SC_Q 0x10
 #define SC_T 0x14
+#define SC_M 0x32
 #define SC_RETURN 0x1C
 #define SC_SPACE 0x39
 #define SC_F7 0x41   // save the game's state
@@ -155,7 +158,8 @@ static void render(void) {
   const char *rows[ROWS];
   memset(text, 0, sizeof(text));
   const char *drive = a8media_name();
-  snprintf(text[0], COLS + 1, "Atari 8-bit%s - files in " A8_FOLDER,
+  snprintf(text[0], COLS + 1, "Atari %s%s - files in " A8_FOLDER,
+           a8machine_isXe() ? "130XE" : a8machine_isXl() ? "800XL" : "800",
            a8host_isTurbo() ? " turbo" : "");
   const char *cart = a8cartstore_name();
   snprintf(text[1], COLS + 1, "D1: %.35s", drive ? drive : "empty");
@@ -187,8 +191,8 @@ static void render(void) {
     text[21][COLS] = '\0';
   }
   snprintf(text[22], COLS + 1, "%s", message);
-  snprintf(text[23], COLS + 1, "RETURN boot  SPACE +BASIC  F10/Esc back");
-  snprintf(text[24], COLS + 1, "D insert E eject R reset T turbo Q quit");
+  snprintf(text[23], COLS + 1, "RETURN boot SPACE +BASIC M model Q quit");
+  snprintf(text[24], COLS + 1, "D disk E eject R reset T turbo Esc back");
   for (int i = 0; i < ROWS; i++) rows[i] = text[i];
   int invertRow =
       (fileCount > 0) ? LIST_FIRST_ROW + (selected - pageStart) : -1;
@@ -267,6 +271,26 @@ static void insertSelected(void) {
     return;
   }
   closeMenu();
+}
+
+static void showStatus(const char *text);
+
+// Change between 800XL and 130XE, restart the Atari, and keep the choice for
+// the next start.
+static void switchModel(void) {
+  if (!a8host_switchModel()) {
+    snprintf(message, sizeof(message), "Needs the XL OS (atarixl.rom).");
+    return;
+  }
+  bool isXe = a8machine_isXe();
+  gameName[0] = '\0';  // the restart ends the game
+  settings_put_integer(aconfig_getContext(), ACONFIG_PARAM_MODEL,
+                       isXe ? 130 : 800);
+  // Core 1 waits in RAM while the Atari is paused: the flash is free.
+  bool saved = settings_save(aconfig_getContext(), true) == 0;
+  closeMenu();
+  showStatus(isXe ? (saved ? "130XE, 128 KB" : "130XE (not saved)")
+                  : (saved ? "800XL, 64 KB" : "800XL (not saved)"));
 }
 
 static void showStatus(const char *text) {
@@ -441,6 +465,10 @@ static void handleKey(const A8InputKey *key) {
       a8host_boot(true);
       closeMenu();
       return;
+    case SC_M:
+      switchModel();
+      if (!menuOpen) return;
+      break;
     case SC_T:
       a8host_setTurbo(!a8host_isTurbo());
       closeMenu();
