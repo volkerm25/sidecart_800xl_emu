@@ -16,6 +16,7 @@
 #define A8MEDIA_NONE 0
 #define A8MEDIA_ATR 1
 #define A8MEDIA_XEX 2
+#define A8MEDIA_CAS 3  // a cassette image: chunks, from "FUJI" on
 
 // What is in the drive. For an ATR: the sector size (128 or 256), the
 // number of sectors, and whether the first three sectors of a 256-byte

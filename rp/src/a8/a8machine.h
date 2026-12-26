@@ -77,6 +77,14 @@ void a8machine_cartChanged(void);
 // a cold start of the XL, it starts without BASIC.
 void a8machine_holdOption(int frames);
 
+// Core 1: before a cold start, boot from the cassette (on) or not: START is
+// held while the OS starts, then the space bar until the first record is
+// read (a8machine_cassetteRead), which the OS waits for after its beep.
+#define A8MACHINE_START_HOLD_FRAMES 100
+void a8machine_bootCassette(bool on);
+// Core 1, from the SIO trap: the cassette's first record was read.
+void a8machine_cassetteRead(void);
+
 // Core 1: one frame (312 PAL lines). The frame ends in emu_DrawVsync.
 void a8machine_frame(void);
 

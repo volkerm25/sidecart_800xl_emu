@@ -92,8 +92,19 @@ const char *a8media_mount(const char *name) {
     info.sectorSize = 128;
     info.sectors = 1;
     info.fullBootSectors = false;
+  } else if (endsWith(name, ".cas")) {
+    char magic[4];
+    UINT got = 0;
+    info.type = A8MEDIA_CAS;
+    info.sectorSize = 0;
+    info.sectors = 0;
+    info.fullBootSectors = false;
+    if (f_read(&file, magic, sizeof(magic), &got) != FR_OK ||
+        got != sizeof(magic) || memcmp(magic, "FUJI", 4) != 0) {
+      error = "no CAS header";
+    }
   } else {
-    error = "not ATR or XEX";
+    error = "not ATR, XEX or CAS";
   }
   if (error != NULL) {
     f_close(&file);

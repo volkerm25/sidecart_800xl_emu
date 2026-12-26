@@ -363,6 +363,21 @@ static int optionHoldFrames;
 
 void a8machine_holdOption(int frames) { optionHoldFrames = frames; }
 
+// A cassette boot: START held while the OS starts, then the space bar held
+// (the OS beeps and waits for a key) until the first record is read.
+static int startHoldFrames;
+static bool cassetteKey;
+
+void a8machine_bootCassette(bool on) {
+  startHoldFrames = on ? A8MACHINE_START_HOLD_FRAMES : 0;
+  cassetteKey = on;
+}
+
+void a8machine_cassetteRead(void) {
+  startHoldFrames = 0;
+  cassetteKey = false;
+}
+
 static void inputFrame(void) {
   static int lastKey = AKEY_NONE;
   static bool lastBreak = false;
@@ -387,6 +402,10 @@ static void inputFrame(void) {
     optionHoldFrames--;
     consol |= 0x04;
   }
+  if (startHoldFrames > 0) {
+    startHoldFrames--;
+    consol |= 0x01;
+  }
   INPUT_key_consol = (UBYTE)(~consol & 0x07);
 
   bool breakKey = a8machine_input.breakKey;
@@ -400,6 +419,7 @@ static void inputFrame(void) {
   if (a8machine_input.shift) POKEY_SKSTAT &= (UBYTE)~0x08;
 
   int key = a8machine_input.key;
+  if (key < 0 && cassetteKey && startHoldFrames == 0) key = AKEY_SPACE;
   if (key < 0) {
     lastKey = AKEY_NONE;
     return;

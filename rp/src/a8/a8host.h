@@ -72,6 +72,10 @@ bool a8host_isTurbo(void);
 // (OPTION held, for games and XEX files; only the XL has BASIC built in).
 void a8host_boot(bool withBasic);
 
+// Core 0: cold-start the Atari at the next frame without BASIC and boot
+// the cassette in the drive (START held, a key at the OS's beep).
+void a8host_bootCassette(void);
+
 // Core 0: take the cartridge out at the next cold start (a8host_boot).
 void a8host_ejectCartridge(void);
 

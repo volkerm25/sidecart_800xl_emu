@@ -68,6 +68,7 @@ that the Atari runs even without them on the card.
 /atari8/                    disks, programs and cartridges
 /atari8/Some Game.atr
 /atari8/Another Game.xex
+/atari8/A Tape.cas
 /atari8/A Cartridge.car
 /atari8/roms/atarixl.rom    the Atari ROMs
 /atari8/roms/ataribas.rom
@@ -79,6 +80,12 @@ that the Atari runs even without them on the card.
   write-protected disk.
 - **Programs:** XEX files (also `.com` and `.exe`), loaded as from a
   DOS disk.
+- **Cassettes:** CAS images. **Return** boots the tape (START held at
+  power-on, the key at the beep pressed for you); **Space** starts BASIC,
+  where `CLOAD` or `RUN "C:"` loads a BASIC program from it. The records
+  come at once instead of at 600 baud. Tapes with their own loader, which
+  reads the cassette without the operating system (records of other
+  lengths, turbo formats), do not load.
 - **Cartridges:** CAR files of these types (the numbers of the CAR
   header): 1 and 2 (standard 8 and 16 KB), 8 and 22 (Williams), 9
   (Express), 10 (Diamond), 11 (SpartaDOS X 64 KB), 12-14 and 23-25

@@ -8,8 +8,10 @@
 #include "a8sio.h"
 
 #include <stdbool.h>
+#include <string.h>
 
 #include "a8core.h"
+#include "a8machine.h"
 #include "a8media.h"
 #include "cpu.h"
 
@@ -28,9 +30,11 @@
 #define SIO_OK 1
 #define SIO_TIMEOUT 138  // no device answered
 #define SIO_NAK 139      // the device refused the command
+#define SIO_CHECKSUM 143 // the data's checksum is wrong
 #define SIO_ERROR 144    // the device reported an error (write protect)
 
 #define DEVICE_DISK 0x31
+#define DEVICE_CASSETTE 0x60
 
 // The XEX boot sector, loaded at $0100 (see a8sio.h):
 //   $0100  flags 0, 1 sector, load address $0100, DOSINI $010F (an RTS)
@@ -62,6 +66,9 @@ static const uint8_t xexBootSector[] = {
 
 static uint32_t sectorReads;
 static uint32_t xexSegments;
+
+// Where the cassette stands: the file offset of the next chunk.
+static uint32_t casOffset;
 
 // Where the XEX load stands.
 static bool xexStarted;
@@ -121,6 +128,7 @@ bool a8sio_patchOs(uint8_t *os16k) {
 }
 
 void a8sio_reset(void) {
+  casOffset = 0;
   xexStarted = false;
   xexDone = false;
   xexOffset = 0;
@@ -214,15 +222,52 @@ static int diskCommand(const A8MediaInfo *info, uint8_t command,
   }
 }
 
+// The cassette: the OS reads one record at a time, 131 bytes (two sync
+// bytes $55, the control byte, 128 data bytes) into its buffer; the CAS
+// file's data chunks hold each with the checksum after it. Other chunks
+// (FUJI, baud) are skipped. Writing is refused.
+static int cassetteRead(uint16_t buffer, uint16_t length) {
+  uint8_t data[A8MEDIA_READ_MAX];
+  if ((uint32_t)length + 1 > sizeof(data)) return SIO_NAK;
+  while (true) {
+    uint8_t header[8];
+    if (a8media_read(casOffset, header, sizeof(header)) != sizeof(header)) {
+      return SIO_TIMEOUT;  // the end of the tape
+    }
+    uint32_t size = (uint32_t)header[4] | ((uint32_t)header[5] << 8);
+    uint32_t at = casOffset + sizeof(header);
+    casOffset = at + size;
+    if (memcmp(header, "data", 4) != 0) continue;
+    if (size < (uint32_t)length + 1) return SIO_ERROR;
+    if (a8media_read(at, data, length + 1u) != length + 1) return SIO_TIMEOUT;
+    sectorReads++;
+    a8machine_cassetteRead();
+    toAtari(buffer, data, length, length);
+    // SIO's checksum: the sum with the carry added back in.
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < length; i++) {
+      sum += data[i];
+      if (sum > 0xFF) sum = (sum & 0xFF) + 1;
+    }
+    return sum == data[length] ? SIO_OK : SIO_CHECKSUM;
+  }
+}
+
 static void sio(void) {
   uint8_t device = Atari_GetByte(DDEVIC);
   uint8_t unit = Atari_GetByte(DUNIT);
   int result = SIO_TIMEOUT;
   A8MediaInfo info;
   a8media_info(&info);
-  if (device == DEVICE_DISK && unit == 1 && info.type != A8MEDIA_NONE) {
+  bool disk = info.type == A8MEDIA_ATR || info.type == A8MEDIA_XEX;
+  if (device == DEVICE_DISK && unit == 1 && disk) {
     result = diskCommand(&info, Atari_GetByte(DCOMND), getWord(DBUFLO),
                          getWord(DBYTLO), getWord(DAUX1));
+  } else if (device == DEVICE_CASSETTE && info.type == A8MEDIA_CAS) {
+    uint8_t command = Atari_GetByte(DCOMND);
+    result = command == 0x52   ? cassetteRead(getWord(DBUFLO), getWord(DBYTLO))
+             : command == 0x57 ? SIO_ERROR
+                               : SIO_NAK;
   }
   Atari_PutByte(DSTATS, (uint8_t)result);
   CPU_regY = (UBYTE)result;

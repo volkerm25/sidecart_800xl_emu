@@ -87,6 +87,8 @@ static int mount(const char *path) {
     mediaInfo.sectorSize = (uint16_t)(h[4] | (h[5] << 8));
     mediaInfo.sectors = mediaInfo.sectorSize == 128 ? size / 128
                                                     : 3 + (size - 384) / 256;
+  } else if (n > 4 && strcasecmp(path + n - 4, ".cas") == 0) {
+    mediaInfo.type = A8MEDIA_CAS;
   } else {
     mediaInfo.type = A8MEDIA_XEX;
     mediaInfo.sectorSize = 128;
@@ -232,6 +234,8 @@ int main(int argc, char **argv) {
     // Without BASIC, as the menu boots a disk; a cartridge boots as it is
     // (some read OPTION themselves).
     if (!isCartridge(argv[3])) a8machine_holdOption(120);
+    // A cassette boots as the menu boots it: START, then a key at the beep.
+    a8machine_bootCassette(mediaInfo.type == A8MEDIA_CAS);
     a8sio_reset();
     a8machine_coldStart();
   }

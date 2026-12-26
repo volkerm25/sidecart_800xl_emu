@@ -4,8 +4,8 @@
  * License: GPL v3
  *
  * The list shows the files in A8_FOLDER that end in .atr, .xex, .com,
- * .exe, .car or .rom, sorted by name (case ignored), a page at a time. The
- * names are read when the menu opens, into one heap block that is freed
+ * .exe, .cas, .car or .rom, sorted by name (case ignored), a page at a time.
+ * The names are read when the menu opens, into one heap block that is freed
  * when it closes.
  *
  * F7 saves the running game's state to STATE_FOLDER, one file per game
@@ -95,6 +95,7 @@ static bool isCartridge(const char *name) {
 static bool isMedia(const char *name) {
   return hasExtension(name, ".atr") || hasExtension(name, ".xex") ||
          hasExtension(name, ".com") || hasExtension(name, ".exe") ||
+         hasExtension(name, ".cas") ||
          isCartridge(name);
 }
 
@@ -166,7 +167,7 @@ static void render(void) {
   snprintf(text[2], COLS + 1, "Cartridge: %.29s", cart ? cart : "none");
   if (fileCount == 0) {
     snprintf(text[LIST_FIRST_ROW], COLS + 1,
-             " No .atr, .xex or .car files in " A8_FOLDER);
+             " No .atr, .xex, .cas or .car files in " A8_FOLDER);
   }
   for (int i = 0; i < LIST_ROWS && pageStart + i < fileCount; i++) {
     snprintf(text[LIST_FIRST_ROW + i], COLS + 1, " %.38s",
@@ -252,7 +253,12 @@ static void bootSelected(bool withBasic) {
     return;
   }
   snprintf(gameName, sizeof(gameName), "%s", name);
-  a8host_boot(withBasic);
+  // A cassette boots itself; with BASIC, CLOAD or RUN "C:" loads it.
+  if (hasExtension(name, ".cas") && !withBasic) {
+    a8host_bootCassette();
+  } else {
+    a8host_boot(withBasic);
+  }
   closeMenu();
 }
 

@@ -115,6 +115,7 @@ static volatile bool pausedNow = false;
 #define BOOT_NONE 0
 #define BOOT_WITH_BASIC 1
 #define BOOT_WITHOUT_BASIC 2
+#define BOOT_CASSETTE 3
 static volatile int bootRequested = BOOT_NONE;
 static volatile bool ejectCartRequested = false;
 
@@ -154,7 +155,8 @@ static void core1Main(void) {
         a8cart_set(0, NULL, NULL, 0);
       }
       a8sio_reset();
-      a8machine_holdOption(boot == BOOT_WITHOUT_BASIC ? OPTION_HOLD_FRAMES : 0);
+      a8machine_holdOption(boot == BOOT_WITH_BASIC ? 0 : OPTION_HOLD_FRAMES);
+      a8machine_bootCassette(boot == BOOT_CASSETTE);
       a8machine_coldStart();
     }
   }
@@ -186,6 +188,8 @@ bool a8host_isTurbo(void) { return turbo; }
 void a8host_boot(bool withBasic) {
   bootRequested = withBasic ? BOOT_WITH_BASIC : BOOT_WITHOUT_BASIC;
 }
+
+void a8host_bootCassette(void) { bootRequested = BOOT_CASSETTE; }
 
 void a8host_ejectCartridge(void) {
   a8cartstore_forget();
