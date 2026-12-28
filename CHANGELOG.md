@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0 (2026-12-26) - testing
+## v1.1.0 (2026-12-26) - release
 
 - **130XE.** M in the file menu (F10) changes between an 800XL with 64 KB
   and a 130XE with 128 KB, and restarts the Atari; the choice is kept. The
